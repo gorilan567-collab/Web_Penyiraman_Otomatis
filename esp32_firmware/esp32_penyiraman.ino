@@ -124,6 +124,15 @@ String modeSistem     = "auto";
 bool manualPompaAir   = false;
 bool manualPompaPupuk = false;
 
+// Mesin Status Siklus Manual (Hardware Precision Timer)
+bool manualAirAktif           = false;
+unsigned long waktuMulaiManualAir   = 0;
+unsigned long durasiManualAirMs     = 0;
+
+bool manualPupukAktif         = false;
+unsigned long waktuMulaiManualPupuk = 0;
+unsigned long durasiManualPupukMs   = 0;
+
 // ==================================================
 // 5. FUNGSI KEANGGOTAAN FUZZY (MEMBERSHIP FUNCTIONS)
 // ==================================================
@@ -205,7 +214,7 @@ void tambahAturan(float alpha, bool outputOn, float maksimum,
   if (outputOn) {
     z = maksimum * alpha;
   } else {
-    z = maksimum * (1.0 - alpha);
+    z = 0.0; // Jika aturan adalah OFF (tidak menyiram), durasi target adalah 0 detik
   }
 
   jumlahZ += alpha * z;
@@ -300,19 +309,57 @@ float bacaPH() {
 }
 
 void matikanPompa() {
+  manualAirAktif = false;
+  manualPupukAktif = false;
+  manualPompaAir = false;
+  manualPompaPupuk = false;
   digitalWrite(RELAY1_PIN, RELAY_OFF);
   digitalWrite(RELAY2_PIN, RELAY_OFF);
 }
 
-// Pengendali Manual dari Web Dashboard
-void eksekusiKontrolManual() {
+// Pengendali Manual dari Web Dashboard dengan Timer Presisi Hardware
+void eksekusiKontrolManual(bool reqPompaAir, bool reqPompaPupuk, unsigned long durSiramSec, unsigned long durPupukSec) {
   if (prosesAktif) {
     // Batalkan siklus otomatis jika berpindah ke mode manual
     prosesAktif = false;
     tahapPompa = 0;
   }
-  digitalWrite(RELAY1_PIN, manualPompaAir ? RELAY_ON : RELAY_OFF);
-  digitalWrite(RELAY2_PIN, manualPompaPupuk ? RELAY_ON : RELAY_OFF);
+
+  // Kendali Pompa Air Manual
+  if (reqPompaAir) {
+    if (!manualAirAktif) {
+      manualAirAktif = true;
+      waktuMulaiManualAir = millis();
+      durasiManualAirMs = (durSiramSec > 0 ? durSiramSec : 15) * 1000UL;
+      digitalWrite(RELAY1_PIN, RELAY_ON);
+      Serial.printf("[MANUAL] 💧 Pompa air AKTIF selama %lu detik (Hardware Precision Timer)!\n", durasiManualAirMs / 1000);
+    }
+  } else {
+    if (manualAirAktif || digitalRead(RELAY1_PIN) == RELAY_ON) {
+      manualAirAktif = false;
+      digitalWrite(RELAY1_PIN, RELAY_OFF);
+      Serial.println("[MANUAL] Pompa air DIMATIKAN.");
+    }
+  }
+  manualPompaAir = manualAirAktif;
+
+  // Kendali Pompa Pupuk Manual
+  if (reqPompaPupuk) {
+    if (!manualPupukAktif) {
+      manualPupukAktif = true;
+      waktuMulaiManualPupuk = millis();
+      durasiManualPupukMs = (durPupukSec > 0 ? durPupukSec : 10) * 1000UL;
+      digitalWrite(RELAY2_PIN, RELAY_ON);
+      Serial.printf("[MANUAL] 🌿 Pompa pupuk AKTIF selama %lu detik (Hardware Precision Timer)!\n", durasiManualPupukMs / 1000);
+    }
+  } else {
+    if (manualPupukAktif || digitalRead(RELAY2_PIN) == RELAY_ON) {
+      manualPupukAktif = false;
+      digitalWrite(RELAY2_PIN, RELAY_OFF);
+      Serial.println("[MANUAL] Pompa pupuk DIMATIKAN.");
+    }
+  }
+  manualPompaPupuk = manualPupukAktif;
 }
 
 // ==================================================
@@ -484,28 +531,22 @@ void kirimTelemetriKeServer() {
           DeserializationError error = deserializeJson(resDoc, response);
 
           if (!error && resDoc["success"] == true) {
-            String serverMode = resDoc["controls"]["mode"] | "auto";
-            bool sPompaAir    = resDoc["controls"]["pompaAir"] | false;
-            bool sPompaPupuk  = resDoc["controls"]["pompaPupuk"] | false;
+            String serverMode      = resDoc["controls"]["mode"] | "auto";
+            bool sPompaAir         = resDoc["controls"]["pompaAir"] | false;
+            bool sPompaPupuk       = resDoc["controls"]["pompaPupuk"] | false;
+            unsigned long durSiram = resDoc["controls"]["durasiSiram"] | 15;
+            unsigned long durPupuk = resDoc["controls"]["durasiPupuk"] | 10;
 
             // Jika mode dari dashboard berubah
             if (serverMode != modeSistem) {
               modeSistem = serverMode;
               Serial.printf("[SISTEM] Mode operasional berganti ke: %s\n", modeSistem.c_str());
-              if (modeSistem == "manual") {
-                manualPompaAir   = sPompaAir;
-                manualPompaPupuk = sPompaPupuk;
-                eksekusiKontrolManual();
-              } else {
-                matikanPompa();
-              }
+              matikanPompa();
             }
 
-            // Jika dalam mode manual, ikuti perintah kontrol dari dashboard
+            // Jika dalam mode manual, eksekusi timer presisi hardware
             if (modeSistem == "manual") {
-              manualPompaAir   = sPompaAir;
-              manualPompaPupuk = sPompaPupuk;
-              eksekusiKontrolManual();
+              eksekusiKontrolManual(sPompaAir, sPompaPupuk, durSiram, durPupuk);
             }
           }
         } else {
@@ -541,26 +582,20 @@ void kirimTelemetriKeServer() {
           DeserializationError error = deserializeJson(resDoc, response);
 
           if (!error && resDoc["success"] == true) {
-            String serverMode = resDoc["controls"]["mode"] | "auto";
-            bool sPompaAir    = resDoc["controls"]["pompaAir"] | false;
-            bool sPompaPupuk  = resDoc["controls"]["pompaPupuk"] | false;
+            String serverMode      = resDoc["controls"]["mode"] | "auto";
+            bool sPompaAir         = resDoc["controls"]["pompaAir"] | false;
+            bool sPompaPupuk       = resDoc["controls"]["pompaPupuk"] | false;
+            unsigned long durSiram = resDoc["controls"]["durasiSiram"] | 15;
+            unsigned long durPupuk = resDoc["controls"]["durasiPupuk"] | 10;
 
             if (serverMode != modeSistem) {
               modeSistem = serverMode;
               Serial.printf("[SISTEM] Mode operasional berganti ke: %s\n", modeSistem.c_str());
-              if (modeSistem == "manual") {
-                manualPompaAir   = sPompaAir;
-                manualPompaPupuk = sPompaPupuk;
-                eksekusiKontrolManual();
-              } else {
-                matikanPompa();
-              }
+              matikanPompa();
             }
 
             if (modeSistem == "manual") {
-              manualPompaAir   = sPompaAir;
-              manualPompaPupuk = sPompaPupuk;
-              eksekusiKontrolManual();
+              eksekusiKontrolManual(sPompaAir, sPompaPupuk, durSiram, durPupuk);
             }
           }
         } else {
@@ -660,10 +695,26 @@ void loop() {
     }
   }
 
-  // 2. Jika Mode AUTO: Jalankan siklus pompa dan evaluasi Fuzzy Tsukamoto
+  // 2. Mesin Status Pompa (AUTO & MANUAL)
   if (modeSistem == "auto") {
     kelolaSiklusPompa(sekarang);
     evaluasiFuzzyTsukamoto(sekarang);
+  } else if (modeSistem == "manual") {
+    // Non-blocking hardware precision timer untuk Pompa Air Mode Manual
+    if (manualAirAktif && (sekarang - waktuMulaiManualAir >= durasiManualAirMs)) {
+      manualAirAktif = false;
+      manualPompaAir = false;
+      digitalWrite(RELAY1_PIN, RELAY_OFF);
+      Serial.println("[MANUAL] ⏱️ Durasi penyiraman air manual tepat selesai. Pompa air dimatikan.");
+    }
+
+    // Non-blocking hardware precision timer untuk Pompa Pupuk Mode Manual
+    if (manualPupukAktif && (sekarang - waktuMulaiManualPupuk >= durasiManualPupukMs)) {
+      manualPupukAktif = false;
+      manualPompaPupuk = false;
+      digitalWrite(RELAY2_PIN, RELAY_OFF);
+      Serial.println("[MANUAL] ⏱️ Durasi penyiraman pupuk manual tepat selesai. Pompa pupuk dimatikan.");
+    }
   }
 
   // 3. Jaga koneksi WiFi tetap aktif secara berkala tanpa memblokir sistem

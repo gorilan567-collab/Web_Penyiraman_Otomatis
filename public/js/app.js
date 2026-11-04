@@ -11,7 +11,7 @@
   // ==========================================
   let systemState = {
     telemetry: { suhu: 28.4, kelembapan: 45.0, ph: 6.8 },
-    controls: { mode: 'auto', pompaAir: false, pompaPupuk: false },
+    controls: { mode: 'auto', pompaAir: false, pompaPupuk: false, durasiSiram: 15, durasiPupuk: 10 },
     settings: {
       thresholdKelembapanMin: 40,
       thresholdKelembapanMax: 65,
@@ -423,6 +423,9 @@
         btnWater.className = 'btn-actuator-main btn-water-on';
         if (btnWaterText) btnWaterText.textContent = 'MATIKAN PENYIRAMAN AIR';
       }
+      if (!isAuto && !countdownWaterTimer) {
+        startWaterCountdown(systemState.controls.durasiSiram || 15);
+      }
     } else {
       if (cardWater) cardWater.classList.remove('active');
       if (badgeWater) {
@@ -460,6 +463,9 @@
       if (btnFert) {
         btnFert.className = 'btn-actuator-main btn-fert-on';
         if (btnFertText) btnFertText.textContent = 'MATIKAN POMPA PUPUK';
+      }
+      if (!isAuto && !countdownFertTimer) {
+        startFertCountdown(systemState.controls.durasiPupuk || 10);
       }
     } else {
       if (cardFert) cardFert.classList.remove('active');

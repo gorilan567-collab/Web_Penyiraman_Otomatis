@@ -33,7 +33,9 @@ let systemState = {
   controls: {
     mode: 'auto',          // 'auto' | 'manual'
     pompaAir: false,       // true: Nyala, false: Mati
-    pompaPupuk: false      // true: Nyala, false: Mati
+    pompaPupuk: false,     // true: Nyala, false: Mati
+    durasiSiram: 15,       // Detik durasi siram manual air
+    durasiPupuk: 10        // Detik durasi siram manual pupuk
   },
   settings: {
     thresholdKelembapanMin: 40,   // % -> Trigger penyiraman jika < 40%
@@ -115,6 +117,8 @@ function broadcast(data) {
 // LOGIKA TIMERS, OTOMASI & PENCATATAN DATABASE
 // ==========================================
 let timerAutoSiram = null;
+let timerManualAir = null;
+let timerManualPupuk = null;
 
 function onWateringStarted(mode, durasiExpected) {
   if (!activeWateringSession) {
@@ -130,7 +134,11 @@ function onWateringStarted(mode, durasiExpected) {
 function onWateringStopped(keteranganCustom) {
   if (activeWateringSession) {
     const elapsedSec = Math.max(1, Math.round((Date.now() - activeWateringSession.startTime) / 1000));
-    const durasiDetik = Math.min(elapsedSec, 3600);
+    // Jika selesai secara normal karena timer habis, gunakan durasiExpected agar tepat sesuai input pengguna
+    const isCompletedNormally = keteranganCustom && (keteranganCustom.includes('selesai') || keteranganCustom.includes('Timer'));
+    const durasiDetik = isCompletedNormally && activeWateringSession.durasiExpected
+      ? activeWateringSession.durasiExpected
+      : Math.min(elapsedSec, 3600);
     // Estimasi debit penyiraman rata-rata 0.083 Liter / detik (~5 Liter / menit)
     const volumeEstimasi = Number((durasiDetik * 0.083).toFixed(2));
     const kelembapanAkhir = systemState.telemetry.kelembapan;
@@ -165,7 +173,10 @@ function onPupukStarted(mode, durasiExpected) {
 function onPupukStopped(keteranganCustom) {
   if (activePupukSession) {
     const elapsedSec = Math.max(1, Math.round((Date.now() - activePupukSession.startTime) / 1000));
-    const durasiDetik = Math.min(elapsedSec, 3600);
+    const isCompletedNormally = keteranganCustom && (keteranganCustom.includes('selesai') || keteranganCustom.includes('Timer'));
+    const durasiDetik = isCompletedNormally && activePupukSession.durasiExpected
+      ? activePupukSession.durasiExpected
+      : Math.min(elapsedSec, 3600);
     const volumeEstimasi = Number((durasiDetik * 0.05).toFixed(2));
     const kelembapanAkhir = systemState.telemetry.kelembapan;
     const keterangan = keteranganCustom || `Penyiraman pupuk cair selesai dialirkan (${durasiDetik} detik)`;
@@ -390,6 +401,43 @@ app.post('/api/telemetry', (req, res) => {
       }
       systemState.controls.pompaPupuk = isPupukOn;
     }
+  } else if (systemState.controls.mode === 'manual') {
+    // Sinkronisasi jika aktuator fisik ESP32 selesai timer manual lebih dahulu
+    if (pompaAir !== undefined) {
+      const isAirOn = Boolean(pompaAir);
+      if (!isAirOn && systemState.controls.pompaAir) {
+        if (timerManualAir) {
+          clearTimeout(timerManualAir);
+          timerManualAir = null;
+        }
+        systemState.controls.pompaAir = false;
+        onWateringStopped('Penyiraman air manual selesai (Timer Hardware ESP32).');
+        addLog('POMPA AIR', 'Penyiraman air manual selesai (Timer Hardware ESP32).', 'info');
+        broadcast({
+          type: 'CONTROLS_UPDATE',
+          controls: systemState.controls,
+          log: activityLogs[0]
+        });
+      }
+    }
+
+    if (pompaPupuk !== undefined) {
+      const isPupukOn = Boolean(pompaPupuk);
+      if (!isPupukOn && systemState.controls.pompaPupuk) {
+        if (timerManualPupuk) {
+          clearTimeout(timerManualPupuk);
+          timerManualPupuk = null;
+        }
+        systemState.controls.pompaPupuk = false;
+        onPupukStopped('Penyiraman pupuk manual selesai (Timer Hardware ESP32).');
+        addLog('POMPA PUPUK', 'Penyiraman pupuk manual selesai (Timer Hardware ESP32).', 'info');
+        broadcast({
+          type: 'CONTROLS_UPDATE',
+          controls: systemState.controls,
+          log: activityLogs[0]
+        });
+      }
+    }
   }
 
   // Catat langsung ke database SQLite dari perangkat fisik
@@ -448,6 +496,15 @@ app.post('/api/controls', (req, res) => {
       logItem = addLog('MODE', 'Mode diubah ke MANUAL oleh Operator. Tombol penyiraman manual aktif.', 'warning');
     } else {
       logItem = addLog('MODE', 'Mode diubah ke AUTO. Sistem otomatis aktif, tombol manual dinonaktifkan.', 'success');
+      // Matikan timer manual jika ada yang sedang berjalan saat pindah ke auto
+      if (timerManualAir) {
+        clearTimeout(timerManualAir);
+        timerManualAir = null;
+      }
+      if (timerManualPupuk) {
+        clearTimeout(timerManualPupuk);
+        timerManualPupuk = null;
+      }
       checkAutoRules();
     }
   }
@@ -465,13 +522,17 @@ app.post('/api/controls', (req, res) => {
     }
 
     if (isNowOn && !systemState.controls.pompaAir) {
-      const durasi = Math.min(60, Math.max(1, Number(durasiSiram) || 15));
+      const durasi = Math.min(600, Math.max(1, Number(durasiSiram) || systemState.controls.durasiSiram || 15));
+      systemState.controls.durasiSiram = durasi;
       onWateringStarted('manual', durasi);
       logItem = addLog('POMPA AIR', `Penyiraman Air DINYALAKAN (Manual - durasi ${durasi} detik).`, 'success');
 
+      // Bersihkan timer lama jika ada
+      if (timerManualAir) clearTimeout(timerManualAir);
+
       // Auto-off timer untuk penyiraman manual
       if (durasi && durasi > 0) {
-        setTimeout(() => {
+        timerManualAir = setTimeout(() => {
           if (systemState.controls.pompaAir) {
             systemState.controls.pompaAir = false;
             onWateringStopped(`Penyiraman air manual selesai (${durasi} detik).`);
@@ -482,9 +543,14 @@ app.post('/api/controls', (req, res) => {
               log: activityLogs[0]
             });
           }
+          timerManualAir = null;
         }, durasi * 1000);
       }
     } else if (!isNowOn && systemState.controls.pompaAir) {
+      if (timerManualAir) {
+        clearTimeout(timerManualAir);
+        timerManualAir = null;
+      }
       onWateringStopped('Penyiraman air dimatikan secara manual.');
       logItem = addLog('POMPA AIR', 'Penyiraman Air DIMATIKAN.', 'info');
     }
@@ -504,13 +570,17 @@ app.post('/api/controls', (req, res) => {
     }
 
     if (isNowOn && !systemState.controls.pompaPupuk) {
-      const durasi = Math.min(60, Math.max(1, Number(durasiPupuk || durasiSiram) || 10));
+      const durasi = Math.min(600, Math.max(1, Number(durasiPupuk || durasiSiram) || systemState.controls.durasiPupuk || 10));
+      systemState.controls.durasiPupuk = durasi;
       onPupukStarted('manual', durasi);
       logItem = addLog('POMPA PUPUK', `Penyiraman Pupuk Cair DIAKTIFKAN (${durasi} detik).`, 'success');
 
+      // Bersihkan timer lama jika ada
+      if (timerManualPupuk) clearTimeout(timerManualPupuk);
+
       // Matikan otomatis setelah durasi detik
       if (durasi && durasi > 0) {
-        setTimeout(() => {
+        timerManualPupuk = setTimeout(() => {
           if (systemState.controls.pompaPupuk) {
             systemState.controls.pompaPupuk = false;
             onPupukStopped(`Penyiraman pupuk selesai dialirkan (${durasi} detik).`);
@@ -521,9 +591,14 @@ app.post('/api/controls', (req, res) => {
               log: activityLogs[0]
             });
           }
+          timerManualPupuk = null;
         }, durasi * 1000);
       }
     } else if (!isNowOn && systemState.controls.pompaPupuk) {
+      if (timerManualPupuk) {
+        clearTimeout(timerManualPupuk);
+        timerManualPupuk = null;
+      }
       onPupukStopped('Pompa pupuk dimatikan.');
       logItem = addLog('POMPA PUPUK', 'Pompa Pupuk DIMATIKAN.', 'info');
     }
