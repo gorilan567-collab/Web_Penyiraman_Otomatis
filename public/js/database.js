@@ -548,7 +548,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `aquasmart_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.download = `smartfarming_${type}_${new Date().toISOString().slice(0, 10)}.csv`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);

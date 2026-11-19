@@ -96,7 +96,7 @@
       ws = new WebSocket(wsUrl);
 
       ws.onopen = () => {
-        console.log('✅ Connected to AquaSmart IoT Gateway');
+        console.log('✅ Connected to Smart Farming Gateway');
         updateGatewayStatus(true, 'Gateway: Terhubung');
         if (reconnectTimer) {
           clearInterval(reconnectTimer);
@@ -946,7 +946,7 @@
     const encodedUri = encodeURI(csvContent);
     const link = document.createElement('a');
     link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `AquaSmart_Log_${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `SmartFarming_Log_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

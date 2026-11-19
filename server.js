@@ -758,7 +758,7 @@ app.get('/api/database/export/:type', (req, res) => {
   const type = req.params.type;
   try {
     const csv = db.exportToCSV(type);
-    const filename = `aquasmart_${type}_export_${Date.now()}.csv`;
+    const filename = `smartfarming_${type}_export_${Date.now()}.csv`;
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.status(200).send(csv);
@@ -830,7 +830,7 @@ wss.on('connection', (ws) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`====================================================`);
-  console.log(`🌱 AquaSmart IoT Server Running on: http://0.0.0.0:${PORT}`);
+  console.log(`🌱 Smart Farming Server Running on: http://0.0.0.0:${PORT}`);
   console.log(`📡 WebSocket Ready on: ws://0.0.0.0:${PORT}`);
   console.log(`⚙️ Mode Default: ${systemState.controls.mode.toUpperCase()}`);
   console.log(`💧 Penyiraman Otomatis: Aktif jika Kelembapan < ${systemState.settings.thresholdKelembapanMin}%`);
