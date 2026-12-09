@@ -99,8 +99,8 @@
               <span class="db-title-badge">Data Records & History</span>
             </h2>
             <p class="db-subtitle">
-              Pusat penyimpanan telemetri sensor lingkungan dan rekap historis seluruh operasi penyiraman otomatis serta
-              manual yang tersimpan secara persisten.
+              Pusat penyimpanan telemetri sensor lingkungan dan evaluasi nilai Fuzzy Tsukamoto secara persisten
+              tanpa data penyiraman.
             </p>
           </div>
           <div class="db-header-actions">
@@ -219,31 +219,33 @@
           </div>
         </div>
 
-        <!-- Water Watering Card -->
+        <!-- Rata-rata Nilai Tsukamoto Card -->
         <div class="db-metric-card">
-          <div class="db-metric-icon cyan">
+          <div class="db-metric-icon emerald">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 2v6m0 0a4 4 0 0 1 4 4v8a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2v-8a4 4 0 0 1 4-4z"></path>
+              <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
             </svg>
           </div>
           <div class="db-metric-info">
-            <span class="db-metric-label">Penyiraman Air</span>
-            <span class="db-metric-val" id="metricTotalWaterCount">- <small>kali</small></span>
-            <span class="db-metric-sub" id="metricTotalWaterVol">Volume: - Liter</span>
+            <span class="db-metric-label">Rata-rata Nilai Tsukamoto</span>
+            <span class="db-metric-val" id="metricAvgTsukamoto">-</span>
+            <span class="db-metric-sub" id="metricTsukamotoRange">Rentang z: - s/d -</span>
           </div>
         </div>
 
-        <!-- Fertilizer Card -->
+        <!-- Total Data Tsukamoto Card -->
         <div class="db-metric-card">
-          <div class="db-metric-icon amber">
+          <div class="db-metric-icon cyan">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
+              <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
+              <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"></path>
             </svg>
           </div>
           <div class="db-metric-info">
-            <span class="db-metric-label">Fertigasi Pupuk</span>
-            <span class="db-metric-val" id="metricTotalPupukCount">- <small>kali</small></span>
-            <span class="db-metric-sub" id="metricTotalPupukVol">Dosis: - ml</span>
+            <span class="db-metric-label">Total Data Tsukamoto</span>
+            <span class="db-metric-val" id="metricTotalTsukamoto">-</span>
+            <span class="db-metric-sub" id="metricTsukamotoStatus">Sinkron dengan data sensor</span>
           </div>
         </div>
       </section>
@@ -419,7 +421,7 @@
       </div>
 
       <!-- ==========================================
-           TAB 2: DATABASE TSUKAMOTO
+           TAB 2: DATABASE TSUKAMOTO (MENGIKUTI DATA SENSOR)
            ========================================== -->
       <div class="tab-content hidden" id="tabContentWatering">
         <!-- Filter Bar -->
@@ -431,22 +433,23 @@
                 <circle cx="11" cy="11" r="8"></circle>
                 <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
               </svg>
-              <input type="text" id="wateringSearchInput" class="db-input" placeholder="Cari keterangan / mode...">
+              <input type="text" id="wateringSearchInput" class="db-input" placeholder="Cari sumber / waktu...">
             </div>
 
-            <!-- Tipe Penyiraman -->
-            <select id="wateringFilterType" class="db-select" title="Filter Jenis">
-              <option value="ALL">Semua Jenis (Air & Pupuk)</option>
-              <option value="AIR">💧 Siram Air Saja</option>
-              <option value="PUPUK">🌿 Fertigasi Pupuk Saja</option>
+            <!-- Time Preset -->
+            <select id="tsukamotoTimeRange" class="db-select" title="Rentang Waktu">
+              <option value="ALL">Semua Waktu</option>
+              <option value="24H">24 Jam Terakhir</option>
+              <option value="TODAY">Hari Ini Saja</option>
+              <option value="7D">7 Hari Terakhir</option>
             </select>
 
-            <!-- Mode -->
-            <select id="wateringFilterMode" class="db-select" title="Filter Mode">
-              <option value="ALL">Semua Mode (Auto, Tsukamoto & Manual)</option>
-              <option value="TSUKAMOTO">🧠 Fuzzy Tsukamoto</option>
-              <option value="AUTO">🤖 Mode AUTO</option>
-              <option value="MANUAL">🖐️ Mode MANUAL</option>
+            <!-- Kategori Nilai Tsukamoto -->
+            <select id="tsukamotoFilterCategory" class="db-select" title="Filter Kategori Fuzzy Tsukamoto">
+              <option value="ALL">Semua Kategori Tsukamoto</option>
+              <option value="TINGGI">Tinggi (&ge; 0.60)</option>
+              <option value="SEDANG">Sedang (0.30 - 0.59)</option>
+              <option value="RENDAH">Rendah (&lt; 0.30)</option>
             </select>
 
             <!-- Items per page -->
@@ -454,12 +457,13 @@
               <option value="15">15 baris / hal</option>
               <option value="30" selected>30 baris / hal</option>
               <option value="50">50 baris / hal</option>
+              <option value="100">100 baris / hal</option>
             </select>
           </div>
 
           <!-- Action Buttons -->
           <div class="db-filter-buttons">
-            <button id="btnRefreshWatering" class="btn-db btn-db-outline" title="Segarkan tabel penyiraman">
+            <button id="btnRefreshWatering" class="btn-db btn-db-outline" title="Segarkan tabel Database Tsukamoto">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M23 4v6h-6"></path>
                 <path d="M1 20v-6h6"></path>
@@ -479,20 +483,21 @@
           </div>
         </div>
 
-        <!-- Watering Table -->
+        <!-- Tsukamoto Table (Mengikuti Data Sensor, Tanpa Data Penyiraman) -->
         <div class="db-table-card">
           <div class="table-responsive">
             <table class="modern-table" id="wateringTable">
               <thead>
                 <tr>
                   <th style="width: 60px;">ID</th>
-                  <th>Waktu Aktivitas</th>
-                  <th>Jenis Operasi</th>
-                  <th>Mode Kontrol</th>
-                  <th>Durasi</th>
-                  <th>Estimasi Volume</th>
-                  <th>Efek Kelembapan Tanah</th>
-                  <th>Keterangan / Pemicu Sistem</th>
+                  <th>Waktu Pencatatan</th>
+                  <th>Suhu (°C)</th>
+                  <th>Kelembapan (%)</th>
+                  <th>pH Tanah</th>
+                  <th>Nilai Tsukamoto (z)</th>
+                  <th>Kategori Fuzzy</th>
+                  <th>Status Linguistik</th>
+                  <th>Sumber Data</th>
                 </tr>
               </thead>
               <tbody id="wateringTableBody">
@@ -545,8 +550,7 @@
           Target Pembersihan:
         </label>
         <select id="clearTargetSelect" class="db-select" style="width: 100%;">
-          <option value="sensor">Hanya Data Telemetri Sensor</option>
-          <option value="watering">Hanya Data Database Tsukamoto</option>
+          <option value="sensor">Data Telemetri Sensor &amp; Database Tsukamoto</option>
           <option value="all">Bersihkan Keseluruhan Database (Semua Data)</option>
         </select>
       </div>

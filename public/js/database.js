@@ -23,8 +23,8 @@ document.addEventListener('DOMContentLoaded', () => {
       page: 1,
       limit: 30,
       search: '',
-      type: 'ALL',
-      mode: 'ALL',
+      range: 'ALL',
+      kategori: 'ALL',
       total: 0,
       totalPages: 1
     }
@@ -195,7 +195,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await res.json();
       if (!data.success) return;
 
-      const { sensor, watering } = data;
+      const { sensor, tsukamoto } = data;
 
       // Update Metric Cards
       document.getElementById('metricTotalSensor').textContent = sensor.totalRecords.toLocaleString('id-ID');
@@ -207,19 +207,41 @@ document.addEventListener('DOMContentLoaded', () => {
       const phStatus = sensor.avgPh < 6.5 ? 'Kondisi: Cenderung Asam' : (sensor.avgPh > 7.5 ? 'Kondisi: Cenderung Basa' : 'Kondisi: Netral Ideal');
       document.getElementById('metricPhStatus').textContent = phStatus;
 
-      document.getElementById('metricTotalWaterCount').innerHTML = `${watering.totalSiramAir} <small>kali</small>`;
-      document.getElementById('metricTotalWaterVol').textContent = `Total: ~${watering.totalAirLiter} Liter (Hari ini: ${watering.todayVolume} L)`;
+      const elAvgTsukamoto = document.getElementById('metricAvgTsukamoto');
+      const elTsukRange = document.getElementById('metricTsukamotoRange');
+      const elTotalTsuk = document.getElementById('metricTotalTsukamoto');
+      const elTsukStatus = document.getElementById('metricTsukamotoStatus');
+      const tsuk = tsukamoto || { totalRecords: sensor.totalRecords, avgTsukamoto: 0, minTsukamoto: 0, maxTsukamoto: 0 };
 
-      document.getElementById('metricTotalPupukCount').innerHTML = `${watering.totalFertigasiPupuk} <small>kali</small>`;
-      document.getElementById('metricTotalPupukVol').textContent = `Total: ~${watering.totalPupukMl} ml nutrisi`;
+      if (elAvgTsukamoto) elAvgTsukamoto.textContent = Number(tsuk.avgTsukamoto || 0).toFixed(3);
+      if (elTsukRange) elTsukRange.textContent = `Rentang z: ${Number(tsuk.minTsukamoto || 0).toFixed(3)} s/d ${Number(tsuk.maxTsukamoto || 0).toFixed(3)}`;
+      if (elTotalTsuk) elTotalTsuk.textContent = (tsuk.totalRecords || 0).toLocaleString('id-ID');
+      if (elTsukStatus) elTsukStatus.textContent = 'Sinkron 1:1 dengan data sensor';
 
       // Update Badges on Tabs
       document.getElementById('badgeTabSensor').textContent = sensor.totalRecords.toLocaleString('id-ID');
-      document.getElementById('badgeTabWatering').textContent = (watering.totalSiramAir + watering.totalFertigasiPupuk).toLocaleString('id-ID');
+      document.getElementById('badgeTabWatering').textContent = (tsuk.totalRecords || 0).toLocaleString('id-ID');
 
     } catch (err) {
       console.error('Error fetching summary:', err);
     }
+  }
+
+  function getStartDateIsoForRange(range) {
+    if (!range || range === 'ALL') return null;
+    const now = new Date();
+    let startDate = null;
+    if (range === '24H') {
+      startDate = new Date(now.getTime() - 24 * 3600 * 1000);
+    } else if (range === 'TODAY') {
+      const wibOffsetMs = 7 * 3600 * 1000;
+      const wibNow = new Date(Date.now() + wibOffsetMs);
+      wibNow.setUTCHours(0, 0, 0, 0);
+      startDate = new Date(wibNow.getTime() - wibOffsetMs);
+    } else if (range === '7D') {
+      startDate = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
+    }
+    return startDate ? startDate.toISOString() : null;
   }
 
   // ==========================================
@@ -244,20 +266,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
       if (state.sensor.search) params.append('search', state.sensor.search);
 
-      // Handle time range
-      if (state.sensor.range !== 'ALL') {
-        const now = new Date();
-        let startDate;
-        if (state.sensor.range === '24H') {
-          startDate = new Date(now.getTime() - 24 * 3600 * 1000);
-        } else if (state.sensor.range === 'TODAY') {
-          startDate = new Date();
-          startDate.setHours(0, 0, 0, 0);
-        } else if (state.sensor.range === '7D') {
-          startDate = new Date(now.getTime() - 7 * 24 * 3600 * 1000);
-        }
-        if (startDate) params.append('startDate', startDate.toISOString());
-      }
+      const startIso = getStartDateIsoForRange(state.sensor.range);
+      if (startIso) params.append('startDate', startIso);
 
       const res = await fetch(`/api/database/sensor?${params.toString()}`);
       const result = await res.json();
@@ -360,15 +370,15 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // ==========================================
-  // TAB 2: WATERING DATA TABLE & PAGINATION
+  // TAB 2: DATABASE TSUKAMOTO (MENGIKUTI DATA SENSOR, TANPA PENYIRAMAN)
   // ==========================================
   async function loadWateringData(page = 1) {
     state.watering.page = page;
     const tbody = document.getElementById('wateringTableBody');
     tbody.innerHTML = `
       <tr>
-        <td colspan="8" style="text-align: center; padding: 2.5rem; color: var(--text-muted);">
-          Memuat riwayat penyiraman & fertigasi...
+        <td colspan="9" style="text-align: center; padding: 2.5rem; color: var(--text-muted);">
+          Memuat data Database Tsukamoto...
         </td>
       </tr>
     `;
@@ -380,21 +390,23 @@ document.addEventListener('DOMContentLoaded', () => {
       });
 
       if (state.watering.search) params.append('search', state.watering.search);
-      if (state.watering.type !== 'ALL') params.append('tipe', state.watering.type);
-      if (state.watering.mode !== 'ALL') params.append('mode', state.watering.mode);
+      if (state.watering.kategori !== 'ALL') params.append('kategori', state.watering.kategori);
 
-      const res = await fetch(`/api/database/watering?${params.toString()}`);
+      const startIso = getStartDateIsoForRange(state.watering.range);
+      if (startIso) params.append('startDate', startIso);
+
+      const res = await fetch(`/api/database/tsukamoto?${params.toString()}`);
       const result = await res.json();
 
       if (!result.success || !result.data || result.data.length === 0) {
         tbody.innerHTML = `
           <tr>
-            <td colspan="8" class="table-empty-state">
+            <td colspan="9" class="table-empty-state">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
                 <circle cx="12" cy="12" r="10"></circle>
                 <line x1="8" y1="12" x2="16" y2="12"></line>
               </svg>
-              <p>Tidak ada riwayat penyiraman yang sesuai.</p>
+              <p>Tidak ada rekaman data Tsukamoto yang sesuai filter.</p>
             </td>
           </tr>
         `;
@@ -410,35 +422,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const formattedTime = dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Jakarta' });
         const formattedDate = dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
-        const isWater = item.tipe === 'AIR';
-        const typeBadge = isWater
-          ? `<span class="badge-tag water">💧 Air Bersih</span>`
-          : `<span class="badge-tag pupuk">🌿 Pupuk Cair</span>`;
-
-        let modeBadge;
-        if (item.mode === 'TSUKAMOTO') {
-          modeBadge = `<span class="badge-tag auto">🧠 TSUKAMOTO</span>`;
-        } else if (item.mode === 'AUTO') {
-          modeBadge = `<span class="badge-tag auto">🤖 AUTO</span>`;
-        } else {
-          modeBadge = `<span class="badge-tag manual">🖐️ MANUAL</span>`;
+        let katBadge = '<span class="badge-tag auto">Rendah</span>';
+        if (item.kategoriTsukamoto === 'TINGGI') {
+          katBadge = '<span class="badge-tag manual">Tinggi</span>';
+        } else if (item.kategoriTsukamoto === 'SEDANG') {
+          katBadge = '<span class="badge-tag water">Sedang</span>';
         }
 
-        const volumeUnit = isWater ? 'Liter' : 'ml';
-        const volumeText = `${item.volume_estimasi} ${volumeUnit}`;
-
-        // Moisture delta
-        let deltaHtml = '-';
-        if (item.kelembapan_sebelum !== null && item.kelembapan_sesudah !== null) {
-          const delta = (item.kelembapan_sesudah - item.kelembapan_sebelum).toFixed(1);
-          const deltaColor = delta >= 0 ? '#10b981' : '#f59e0b';
-          deltaHtml = `
-            <div style="font-size: 0.82rem;">
-              <span>${item.kelembapan_sebelum}%</span> ➔ <strong style="color: var(--text-main);">${item.kelembapan_sesudah}%</strong>
-              <small style="color: ${deltaColor}; margin-left: 4px;">(${delta >= 0 ? '+' : ''}${delta}%)</small>
-            </div>
-          `;
-        }
+        const nilaiPct = Math.min(100, Math.max(0, Number(item.nilaiTsukamoto) * 100));
 
         return `
           <tr>
@@ -447,19 +438,33 @@ document.addEventListener('DOMContentLoaded', () => {
               <div style="font-weight: 600; color: var(--text-main);">${formattedTime}</div>
               <div style="font-size: 0.75rem; color: var(--text-dim);">${formattedDate}</div>
             </td>
-            <td>${typeBadge}</td>
-            <td>${modeBadge}</td>
             <td>
-              <span style="font-weight: 700; color: var(--text-main);">${item.durasi_detik}</span> detik
+              <span style="font-weight: 700; color: var(--amber-primary);">${item.suhu}°C</span>
             </td>
             <td>
-              <span style="font-weight: 700; color: ${isWater ? 'var(--cyan-primary)' : '#4d7c0f'};">
-                ${volumeText}
+              <span style="font-weight: 700; color: var(--emerald-primary);">${item.kelembapan}%</span>
+            </td>
+            <td>
+              <span style="font-weight: 700; color: var(--violet-primary);">${Number(item.ph).toFixed(2)}</span>
+            </td>
+            <td>
+              <div class="table-meter">
+                <span style="font-weight: 800; color: var(--text-heading); min-width: 48px;">
+                  ${Number(item.nilaiTsukamoto).toFixed(3)}
+                </span>
+                <div class="table-meter-bar">
+                  <div class="table-meter-fill moisture" style="width: ${nilaiPct}%"></div>
+                </div>
+              </div>
+            </td>
+            <td>${katBadge}</td>
+            <td style="color: var(--text-muted); font-size: 0.82rem;">
+              ${item.statusLinguistik || '-'}
+            </td>
+            <td>
+              <span class="badge-tag esp">
+                ${item.source === 'simulator' ? 'Sensor Gateway' : item.source}
               </span>
-            </td>
-            <td>${deltaHtml}</td>
-            <td style="color: var(--text-muted); font-size: 0.82rem; max-width: 320px;">
-              ${item.keterangan || '-'}
             </td>
           </tr>
         `;
@@ -468,11 +473,11 @@ document.addEventListener('DOMContentLoaded', () => {
       renderPagination('watering', result.total, state.watering.page, result.totalPages);
 
     } catch (err) {
-      console.error('Error loading watering data:', err);
+      console.error('Error loading Tsukamoto data:', err);
       tbody.innerHTML = `
         <tr>
-          <td colspan="8" style="text-align: center; padding: 2rem; color: #ef4444;">
-            Gagal mengambil riwayat penyiraman dari server.
+          <td colspan="9" style="text-align: center; padding: 2rem; color: #dc2626;">
+            Gagal mengambil data Database Tsukamoto dari server.
           </td>
         </tr>
       `;
@@ -643,20 +648,19 @@ document.addEventListener('DOMContentLoaded', () => {
     downloadCSV('sensor', 'Sensor Telemetri');
   });
 
-  // Tombol Unduh CSV - Database Tsukamoto
+  // Tombol Unduh CSV - Database Tsukamoto (mengikuti data sensor, tanpa penyiraman)
   document.getElementById('btnDownloadWateringCsv')?.addEventListener('click', () => {
-    downloadCSV('watering', 'Database Tsukamoto');
+    downloadCSV('tsukamoto', 'Database Tsukamoto');
   });
 
   // Tombol Unduh CSV - Seluruh Database (kedua tabel sekaligus)
   document.getElementById('btnDownloadAllCsv')?.addEventListener('click', () => {
-    // Unduh sensor dulu, lalu pupuk dengan jeda singkat
     downloadCSV('sensor', 'Sensor');
-    setTimeout(() => downloadCSV('watering', 'Database Tsukamoto'), 800);
+    setTimeout(() => downloadCSV('tsukamoto', 'Database Tsukamoto'), 800);
   });
 
   // ==========================================
-  // WATERING FILTERS & EVENTS
+  // DATABASE TSUKAMOTO FILTERS & EVENTS
   // ==========================================
   const wateringSearchInput = document.getElementById('wateringSearchInput');
   let searchWateringTimeout = null;
@@ -668,13 +672,13 @@ document.addEventListener('DOMContentLoaded', () => {
     }, 350);
   });
 
-  document.getElementById('wateringFilterType')?.addEventListener('change', (e) => {
-    state.watering.type = e.target.value;
+  document.getElementById('tsukamotoTimeRange')?.addEventListener('change', (e) => {
+    state.watering.range = e.target.value;
     loadWateringData(1);
   });
 
-  document.getElementById('wateringFilterMode')?.addEventListener('change', (e) => {
-    state.watering.mode = e.target.value;
+  document.getElementById('tsukamotoFilterCategory')?.addEventListener('change', (e) => {
+    state.watering.kategori = e.target.value;
     loadWateringData(1);
   });
 

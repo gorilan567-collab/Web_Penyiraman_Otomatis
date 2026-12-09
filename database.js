@@ -408,6 +408,95 @@ function getSensorLogs({ startDate, endDate, search, page = 1, limit = 20 }) {
   };
 }
 
+// Helper klasifikasi hasil Fuzzy Tsukamoto murni dari pembacaan sensor (tanpa data penyiraman)
+function classifyTsukamotoRow(row) {
+  const nilaiTsukamoto = fuzzyNilaiTsukamoto(row.kelembapan, row.suhu, row.ph);
+  let kategoriTsukamoto = 'RENDAH';
+  if (nilaiTsukamoto >= 0.6) kategoriTsukamoto = 'TINGGI';
+  else if (nilaiTsukamoto >= 0.3) kategoriTsukamoto = 'SEDANG';
+
+  const kondisiTanah = row.kelembapan < 35 ? 'Kering' : (row.kelembapan <= 65 ? 'Lembap' : 'Basah');
+  const kondisiSuhu = row.suhu >= 31 ? 'Panas' : (row.suhu < 24 ? 'Sejuk' : 'Normal');
+  const kondisiPh = row.ph < 6.0 ? 'Asam' : (row.ph > 7.2 ? 'Basa' : 'Netral');
+
+  return {
+    id: row.id,
+    timestamp: row.timestamp,
+    suhu: row.suhu,
+    kelembapan: row.kelembapan,
+    ph: row.ph,
+    nilaiTsukamoto,
+    kategoriTsukamoto,
+    statusLinguistik: `Tanah ${kondisiTanah} • Suhu ${kondisiSuhu} • pH ${kondisiPh}`,
+    source: row.source
+  };
+}
+
+// Get Tsukamoto logs directly following sensor_logs (tanpa data penyiraman)
+function getTsukamotoLogs({ startDate, endDate, search, kategori = 'ALL', page = 1, limit = 30 }) {
+  let whereClauses = [];
+  let params = [];
+
+  if (startDate) {
+    whereClauses.push('timestamp >= ?');
+    params.push(startDate);
+  }
+  if (endDate) {
+    whereClauses.push('timestamp <= ?');
+    params.push(endDate);
+  }
+  if (search) {
+    whereClauses.push('(source LIKE ? OR timestamp LIKE ?)');
+    params.push(`%${search}%`, `%${search}%`);
+  }
+
+  const whereSql = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
+  const safeLimit = Math.max(1, parseInt(limit, 10) || 30);
+  const safePage = Math.max(1, parseInt(page, 10) || 1);
+  const offset = (safePage - 1) * safeLimit;
+  const katUpper = (kategori || 'ALL').toUpperCase();
+
+  if (katUpper === 'ALL') {
+    const countStmt = db.prepare(`SELECT COUNT(*) as total FROM sensor_logs ${whereSql}`);
+    const total = countStmt.get(...params).total;
+    const rows = db.prepare(`
+      SELECT id, timestamp, suhu, kelembapan, ph, source
+      FROM sensor_logs
+      ${whereSql}
+      ORDER BY timestamp DESC
+      LIMIT ? OFFSET ?
+    `).all(...params, safeLimit, offset);
+
+    return {
+      total,
+      page: safePage,
+      limit: safeLimit,
+      totalPages: Math.ceil(total / safeLimit) || 1,
+      data: rows.map(classifyTsukamotoRow)
+    };
+  }
+
+  const allRows = db.prepare(`
+    SELECT id, timestamp, suhu, kelembapan, ph, source
+    FROM sensor_logs
+    ${whereSql}
+    ORDER BY timestamp DESC
+  `).all(...params);
+
+  const filtered = allRows
+    .map(classifyTsukamotoRow)
+    .filter(item => item.kategoriTsukamoto === katUpper);
+
+  const total = filtered.length;
+  return {
+    total,
+    page: safePage,
+    limit: safeLimit,
+    totalPages: Math.ceil(total / safeLimit) || 1,
+    data: filtered.slice(offset, offset + safeLimit)
+  };
+}
+
 // Get watering logs with filtering and pagination
 function getWateringLogs({ startDate, endDate, tipe, mode, search, page = 1, limit = 20 }) {
   let whereClauses = [];
@@ -507,6 +596,19 @@ function getDatabaseSummary() {
     WHERE timestamp >= ? AND tipe = 'AIR'
   `).get(todayIso);
 
+  // Hitung statistik Tsukamoto dari keseluruhan sensor_logs
+  const allSensorForTsukamoto = db.prepare('SELECT suhu, kelembapan, ph FROM sensor_logs').all();
+  let sumTsuk = 0;
+  let minTsuk = allSensorForTsukamoto.length > 0 ? 1 : 0;
+  let maxTsuk = 0;
+  allSensorForTsukamoto.forEach(r => {
+    const val = fuzzyNilaiTsukamoto(r.kelembapan, r.suhu, r.ph);
+    sumTsuk += val;
+    if (val < minTsuk) minTsuk = val;
+    if (val > maxTsuk) maxTsuk = val;
+  });
+  const totalTsukRecords = allSensorForTsukamoto.length;
+
   return {
     sensor: {
       totalRecords: sensorStats.totalRecords || 0,
@@ -517,6 +619,12 @@ function getDatabaseSummary() {
       maxSuhu: sensorStats.maxSuhu || 0,
       minKelembapan: sensorStats.minKelembapan || 0,
       maxKelembapan: sensorStats.maxKelembapan || 0
+    },
+    tsukamoto: {
+      totalRecords: totalTsukRecords,
+      avgTsukamoto: totalTsukRecords > 0 ? Number((sumTsuk / totalTsukRecords).toFixed(3)) : 0,
+      minTsukamoto: Number(minTsuk.toFixed(3)),
+      maxTsukamoto: Number(maxTsuk.toFixed(3))
     },
     watering: {
       totalSiramAir: wateringWaterStats.totalSiramAir || 0,
@@ -664,6 +772,15 @@ function exportToCSV(type) {
       csv += `${r.id},"${r.timestamp}","${localTime}",${r.suhu},${r.kelembapan},${r.ph},${r.pompa_air ? 'ON' : 'OFF'},${r.pompa_pupuk ? 'ON' : 'OFF'},"${r.source}"\n`;
     });
     return csv;
+  } else if (type === 'tsukamoto') {
+    const rows = db.prepare('SELECT id, timestamp, suhu, kelembapan, ph, source FROM sensor_logs ORDER BY timestamp DESC').all();
+    let csv = 'ID,Waktu (ISO),Waktu Lokal,Suhu (°C),Kelembapan (%),pH Tanah,Nilai Tsukamoto (z),Kategori Fuzzy,Status Linguistik,Sumber\n';
+    rows.forEach(r => {
+      const item = classifyTsukamotoRow(r);
+      const localTime = new Date(r.timestamp).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
+      csv += `${item.id},"${item.timestamp}","${localTime}",${item.suhu},${item.kelembapan},${item.ph},${item.nilaiTsukamoto.toFixed(3)},"${item.kategoriTsukamoto}","${item.statusLinguistik}","${item.source}"\n`;
+    });
+    return csv;
   } else if (type === 'watering') {
     const rows = db.prepare('SELECT * FROM watering_logs ORDER BY timestamp DESC').all();
     let csv = 'ID,Waktu (ISO),Waktu Lokal,Jenis,Mode,Durasi (Detik),Volume Estimasi,Kelembapan Sebelum (%),Kelembapan Sesudah (%),Keterangan\n';
@@ -685,6 +802,7 @@ module.exports = {
   logSensorData,
   logWateringEvent,
   getSensorLogs,
+  getTsukamotoLogs,
   getWateringLogs,
   getDatabaseSummary,
   getChartHistory,

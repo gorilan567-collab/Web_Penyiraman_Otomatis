@@ -766,6 +766,16 @@ app.get('/api/database/sensor', (req, res) => {
   }
 });
 
+// Query data Database Tsukamoto (mengikuti data sensor tanpa data penyiraman)
+app.get('/api/database/tsukamoto', (req, res) => {
+  try {
+    const result = db.getTsukamotoLogs(req.query);
+    res.json({ success: true, ...result });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 // Query data arsip riwayat penyiraman (pagination & filter jenis / mode / tanggal)
 app.get('/api/database/watering', (req, res) => {
   try {
