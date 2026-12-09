@@ -30,6 +30,9 @@
   let countdownFertTimer = null;
   let waterSecondsLeft = 0;
   let fertSecondsLeft = 0;
+  let lastGatewayOnline = null;
+  let prevControlsSnapshot = null;
+  const prevAlertStates = { lowMoisture: false, highTemp: false, badPh: false };
 
   // Chart Instances
   let chartSuhuInstance = null;
@@ -240,11 +243,117 @@
     if (sourceTag) {
       sourceTag.remove();
     }
+
+    if (lastGatewayOnline !== null && lastGatewayOnline !== online && window.SmartFarmingNotify) {
+      if (online) {
+        window.SmartFarmingNotify.send({
+          title: 'Gateway Terhubung Kembali',
+          message: 'Koneksi pemantauan real-time telah pulih.',
+          type: 'success',
+          tag: 'gateway-status',
+          cooldownMs: 10000
+        });
+      } else {
+        window.SmartFarmingNotify.send({
+          title: 'Gateway Terputus',
+          message: 'Koneksi ke server pemantauan terputus. Mencoba menyambung ulang...',
+          type: 'danger',
+          tag: 'gateway-status',
+          cooldownMs: 30000
+        });
+      }
+    }
+    lastGatewayOnline = online;
+  }
+
+  function notifyControlTransitions(nextControls) {
+    if (!nextControls || !window.SmartFarmingNotify) return;
+    if (!prevControlsSnapshot) {
+      prevControlsSnapshot = { ...nextControls };
+      return;
+    }
+
+    const { suhu, kelembapan } = systemState.telemetry;
+    if (prevControlsSnapshot.mode !== nextControls.mode) {
+      window.SmartFarmingNotify.send({
+        title: `Mode Sistem: ${String(nextControls.mode).toUpperCase()}`,
+        message: nextControls.mode === 'auto'
+          ? 'Sistem otomatis & logika Fuzzy Tsukamoto aktif.'
+          : 'Kontrol manual operator diaktifkan.',
+        type: 'warning',
+        tag: 'mode-change',
+        cooldownMs: 0
+      });
+    }
+    if (prevControlsSnapshot.pompaAir !== nextControls.pompaAir) {
+      window.SmartFarmingNotify.send({
+        title: nextControls.pompaAir ? 'Pompa Penyiraman Air Aktif' : 'Pompa Penyiraman Air Mati',
+        message: `Kelembapan tanah: ${Number(kelembapan).toFixed(1)}% • Suhu: ${Number(suhu).toFixed(1)}°C`,
+        type: nextControls.pompaAir ? 'info' : 'success',
+        tag: 'pump-water',
+        cooldownMs: 0
+      });
+    }
+    if (prevControlsSnapshot.pompaPupuk !== nextControls.pompaPupuk) {
+      window.SmartFarmingNotify.send({
+        title: nextControls.pompaPupuk ? 'Pompa Pupuk Cair Aktif' : 'Pompa Pupuk Cair Mati',
+        message: `pH tanah saat ini: ${Number(systemState.telemetry.ph).toFixed(2)}`,
+        type: nextControls.pompaPupuk ? 'info' : 'success',
+        tag: 'pump-fert',
+        cooldownMs: 0
+      });
+    }
+    prevControlsSnapshot = { ...nextControls };
+  }
+
+  function notifyTelemetryThresholds(telemetry) {
+    if (!telemetry || !window.SmartFarmingNotify) return;
+    const minT = systemState.settings.thresholdKelembapanMin || 50;
+    const isLowMoisture = telemetry.kelembapan < minT;
+    const isHighTemp = telemetry.suhu > 32.0;
+    const isBadPh = telemetry.ph < 6.0 || telemetry.ph > 7.5;
+    const nilaiTsukamoto = telemetry.nilaiTsukamoto !== undefined
+      ? Number(telemetry.nilaiTsukamoto)
+      : calcNilaiTsukamoto(telemetry.kelembapan, telemetry.suhu, telemetry.ph);
+
+    if (isLowMoisture && !prevAlertStates.lowMoisture) {
+      window.SmartFarmingNotify.send({
+        title: `Kelembapan Tanah Rendah (${Number(telemetry.kelembapan).toFixed(1)}%)`,
+        message: `Di bawah batas minimum ${minT}%. Nilai Tsukamoto: ${nilaiTsukamoto.toFixed(3)}.`,
+        type: 'warning',
+        tag: 'alert-moisture',
+        cooldownMs: 120000
+      });
+    }
+    if (isHighTemp && !prevAlertStates.highTemp) {
+      window.SmartFarmingNotify.send({
+        title: `Peringatan Suhu Tinggi (${Number(telemetry.suhu).toFixed(1)}°C)`,
+        message: 'Suhu udara melebihi batas optimal 32°C.',
+        type: 'danger',
+        tag: 'alert-temp',
+        cooldownMs: 120000
+      });
+    }
+    if (isBadPh && !prevAlertStates.badPh) {
+      const kondisiPh = telemetry.ph < 6.0 ? 'terlalu asam' : 'terlalu basa';
+      window.SmartFarmingNotify.send({
+        title: `Peringatan pH Tanah (${Number(telemetry.ph).toFixed(2)})`,
+        message: `Kondisi tanah ${kondisiPh} (ideal 6.0 - 7.5 pH).`,
+        type: 'warning',
+        tag: 'alert-ph',
+        cooldownMs: 120000
+      });
+    }
+
+    prevAlertStates.lowMoisture = isLowMoisture;
+    prevAlertStates.highTemp = isHighTemp;
+    prevAlertStates.badPh = isBadPh;
   }
 
   function handleServerMessage(data) {
     if (data.type === 'INIT_STATE') {
       systemState = data.systemState;
+      prevControlsSnapshot = systemState.controls ? { ...systemState.controls } : null;
       if (data.history && Array.isArray(data.history)) {
         chartDataHistory = data.history;
         initCharts();
@@ -259,7 +368,10 @@
       if (data.tangkiPupuk !== undefined) systemState.tangkiPupuk = data.tangkiPupuk;
       if (data.totalAirHariIni !== undefined) systemState.totalAirHariIni = data.totalAirHariIni;
       if (data.totalPupukHariIni !== undefined) systemState.totalPupukHariIni = data.totalPupukHariIni;
-      if (data.controls) systemState.controls = data.controls;
+      if (data.controls) {
+        notifyControlTransitions(data.controls);
+        systemState.controls = data.controls;
+      }
 
       if (!isChartPaused && data.historyPoint) {
         chartDataHistory.push(data.historyPoint);
@@ -267,8 +379,10 @@
         appendDataToCharts(data.historyPoint);
       }
 
+      notifyTelemetryThresholds(data.telemetry);
       updateUI();
     } else if (data.type === 'CONTROLS_UPDATE') {
+      notifyControlTransitions(data.controls);
       systemState.controls = data.controls;
       if (data.log) prependLog(data.log);
       updateActuatorControlsUI();
@@ -277,6 +391,15 @@
       systemState.settings = data.settings;
       if (data.log) prependLog(data.log);
       updateUI();
+      if (window.SmartFarmingNotify) {
+        window.SmartFarmingNotify.send({
+          title: 'Pengaturan Diperbarui',
+          message: `Batas kelembapan: ${data.settings.thresholdKelembapanMin}% - ${data.settings.thresholdKelembapanMax}%`,
+          type: 'info',
+          tag: 'settings-update',
+          cooldownMs: 5000
+        });
+      }
     }
   }
 

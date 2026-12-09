@@ -126,6 +126,15 @@ document.addEventListener('DOMContentLoaded', () => {
             badge.classList.add('refresh-flash');
             setTimeout(() => badge.classList.remove('refresh-flash'), 800);
           }
+          if (window.SmartFarmingNotify) {
+            window.SmartFarmingNotify.send({
+              title: 'Data Tersimpan ke Database',
+              message: 'Rekaman sensor & nilai Tsukamoto terbaru berhasil dicatat.',
+              type: 'success',
+              tag: 'db-manual-save',
+              cooldownMs: 0
+            });
+          }
         }
       } catch (err) {
         console.error('Gagal memperbarui interval database:', err);
@@ -156,6 +165,15 @@ document.addEventListener('DOMContentLoaded', () => {
           if (badge) {
             badge.classList.add('refresh-flash');
             setTimeout(() => badge.classList.remove('refresh-flash'), 800);
+          }
+          if (window.SmartFarmingNotify) {
+            window.SmartFarmingNotify.send({
+              title: 'Data Tersimpan ke Database',
+              message: 'Rekaman sensor & nilai Tsukamoto terbaru berhasil dicatat.',
+              type: 'success',
+              tag: 'db-manual-save',
+              cooldownMs: 0
+            });
           }
         }
       } catch (err) {
@@ -988,11 +1006,29 @@ document.addEventListener('DOMContentLoaded', () => {
           loadCharts();
           loadSensorData(state.sensor.page);
           loadWateringData(state.watering.page);
+          if (window.SmartFarmingNotify) {
+            window.SmartFarmingNotify.send({
+              title: 'Database Dibersihkan',
+              message: `Arsip data (${msg.target || 'all'}) telah dibersihkan.`,
+              type: 'warning',
+              tag: 'db-cleared',
+              cooldownMs: 3000
+            });
+          }
         } else if (msg.type === 'CONTROLS_UPDATE' || msg.type === 'DATABASE_UPDATED') {
           fetchSummary();
           loadCharts();
           if (state.activeTab === 'sensor') loadSensorData(state.sensor.page);
           else if (state.activeTab === 'watering') loadWateringData(state.watering.page);
+          if (msg.type === 'DATABASE_UPDATED' && window.SmartFarmingNotify) {
+            window.SmartFarmingNotify.send({
+              title: 'Database Diperbarui',
+              message: 'Rekaman sensor dan nilai Tsukamoto baru telah masuk ke database.',
+              type: 'info',
+              tag: 'db-updated',
+              cooldownMs: 15000
+            });
+          }
         } else if (msg.type === 'SETTINGS_UPDATE') {
           if (msg.settings && msg.settings.databaseIntervalMenit) {
             dbIntervalMinutes = msg.settings.databaseIntervalMenit;
