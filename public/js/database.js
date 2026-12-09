@@ -410,10 +410,14 @@ document.addEventListener('DOMContentLoaded', () => {
           ? `<span class="badge-tag water">💧 Air Bersih</span>`
           : `<span class="badge-tag pupuk">🌿 Pupuk Cair</span>`;
 
-        const isAuto = item.mode === 'AUTO';
-        const modeBadge = isAuto
-          ? `<span class="badge-tag auto">🤖 AUTO</span>`
-          : `<span class="badge-tag manual">🖐️ MANUAL</span>`;
+        let modeBadge;
+        if (item.mode === 'TSUKAMOTO') {
+          modeBadge = `<span class="badge-tag auto">🧠 TSUKAMOTO</span>`;
+        } else if (item.mode === 'AUTO') {
+          modeBadge = `<span class="badge-tag auto">🤖 AUTO</span>`;
+        } else {
+          modeBadge = `<span class="badge-tag manual">🖐️ MANUAL</span>`;
+        }
 
         const volumeUnit = isWater ? 'Liter' : 'ml';
         const volumeText = `${item.volume_estimasi} ${volumeUnit}`;

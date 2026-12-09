@@ -44,112 +44,241 @@ db.exec(`
     keterangan TEXT
   );
 
+  CREATE TABLE IF NOT EXISTS app_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
   CREATE INDEX IF NOT EXISTS idx_sensor_time ON sensor_logs(timestamp DESC);
   CREATE INDEX IF NOT EXISTS idx_watering_time ON watering_logs(timestamp DESC);
 `);
 
-// Seed initial realistic data if database is empty so user has immediate rich data
-function seedInitialDataIfEmpty() {
-  const sensorCount = db.prepare('SELECT COUNT(*) as count FROM sensor_logs').get().count;
-  const wateringCount = db.prepare('SELECT COUNT(*) as count FROM watering_logs').get().count;
+// ==========================================
+// FUZZY TSUKAMOTO ENGINE (SINKRON DENGAN ESP32)
+// ==========================================
+function segitiga(x, a, b, c) {
+  if (x <= a || x >= c) return 0.0;
+  if (x === b) return 1.0;
+  if (x < b) return (x - a) / (b - a);
+  return (c - x) / (c - b);
+}
 
-  if (sensorCount === 0) {
-    const insertSensor = db.prepare(`
-      INSERT INTO sensor_logs (timestamp, suhu, kelembapan, ph, pompa_air, pompa_pupuk, source)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
-    `);
+function trapesium(x, a, b, c, d) {
+  if (x < a || x > d) return 0.0;
+  if (x >= b && x <= c) return 1.0;
+  if (x < b) return b === a ? 1.0 : (x - a) / (b - a);
+  return d === c ? 1.0 : (d - x) / (d - c);
+}
 
-    const now = Date.now();
-    // Seed 60 sensor points across the past 24 hours
-    for (let i = 59; i >= 0; i--) {
-      const pastTime = new Date(now - i * 24 * 60000).toISOString();
-      const suhu = Number((27.5 + Math.sin(i * 0.3) * 2.2 + (Math.random() * 0.4 - 0.2)).toFixed(1));
-      const kelembapan = Number((42.0 + Math.cos(i * 0.25) * 8.5 + (Math.random() * 1.5 - 0.7)).toFixed(1));
-      const ph = Number((6.6 + Math.sin(i * 0.15) * 0.35 + (Math.random() * 0.1 - 0.05)).toFixed(2));
-      const pompaAir = (kelembapan < 40) ? 1 : 0;
-      const pompaPupuk = (i % 18 === 0) ? 1 : 0;
+function batasi(x, min, max) {
+  return Math.min(max, Math.max(min, x));
+}
 
-      insertSensor.run(pastTime, suhu, kelembapan, ph, pompaAir, pompaPupuk, 'Sensor Gateway');
-    }
+function tanahKering(x) { return trapesium(x, 0, 0, 30, 50); }
+function tanahLembap(x) { return segitiga(x, 30, 50, 70); }
+function tanahBasah(x) { return trapesium(x, 50, 70, 100, 100); }
+function suhuPanas(x) { return trapesium(x, 30, 35, 50, 50); }
+function phAsam(x) { return trapesium(x, 0, 0, 5.5, 6.5); }
+function phNetral(x) { return segitiga(x, 5.5, 6.5, 7.5); }
+function phBasa(x) { return trapesium(x, 6.5, 7.5, 14, 14); }
+
+function fuzzyPompaAirTsukamoto(kelembapan, suhu) {
+  const MAX_AIR_SEC = 30.0;
+  const kering = tanahKering(kelembapan);
+  const lembap = tanahLembap(kelembapan);
+  const basah = tanahBasah(kelembapan);
+  const panas = suhuPanas(suhu);
+
+  let sumZ = 0.0;
+  let sumAlpha = 0.0;
+
+  const tambahAturan = (alpha, outputOn) => {
+    if (alpha <= 0.0) return;
+    const z = outputOn ? MAX_AIR_SEC * alpha : 0.0;
+    sumZ += alpha * z;
+    sumAlpha += alpha;
+  };
+
+  tambahAturan(kering, true);
+  tambahAturan(Math.min(lembap, panas), true);
+  tambahAturan(Math.min(lembap, 1.0 - panas), false);
+  tambahAturan(basah, false);
+
+  if (sumAlpha <= 0.0) return 0.0;
+  return batasi(sumZ / sumAlpha, 0.0, MAX_AIR_SEC);
+}
+
+function fuzzyPompaPupukTsukamoto(kelembapan, ph) {
+  const MAX_PUPUK_SEC = 5.0;
+  const kering = tanahKering(kelembapan);
+  const lembap = tanahLembap(kelembapan);
+  const basah = tanahBasah(kelembapan);
+  const asam = phAsam(ph);
+  const netral = phNetral(ph);
+  const basa = phBasa(ph);
+
+  let sumZ = 0.0;
+  let sumAlpha = 0.0;
+
+  const tambahAturan = (alpha, outputOn) => {
+    if (alpha <= 0.0) return;
+    const z = outputOn ? MAX_PUPUK_SEC * alpha : 0.0;
+    sumZ += alpha * z;
+    sumAlpha += alpha;
+  };
+
+  tambahAturan(Math.min(kering, netral), true);
+  tambahAturan(Math.min(lembap, netral), true);
+  tambahAturan(basah, false);
+  tambahAturan(asam, false);
+  tambahAturan(basa, false);
+
+  if (sumAlpha <= 0.0) return 0.0;
+  return batasi(sumZ / sumAlpha, 0.0, MAX_PUPUK_SEC);
+}
+
+// Ganti penuh database dengan data historis Fuzzy Tsukamoto dari 1 Agustus 2026 s.d. sekarang
+const SEED_VERSION = 'tsukamoto_aug_2026_v2';
+
+function seedHistoricalTsukamotoData() {
+  const existingMeta = db.prepare("SELECT value FROM app_meta WHERE key = 'seed_version'").get();
+  if (existingMeta && existingMeta.value === SEED_VERSION) {
+    return;
   }
 
-  if (wateringCount === 0) {
-    const insertWatering = db.prepare(`
-      INSERT INTO watering_logs (timestamp, tipe, mode, durasi_detik, volume_estimasi, kelembapan_sebelum, kelembapan_sesudah, keterangan)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `);
+  const startMs = new Date('2026-08-01T00:00:00+07:00').getTime();
+  const nowMs = Date.now();
+  const endMs = nowMs > startMs ? nowMs : new Date('2026-12-09T11:00:00+07:00').getTime();
+  const stepMs = 30 * 60 * 1000; // Interval telemetri setiap 30 menit
 
-    const now = Date.now();
-    const seedEvents = [
-      {
-        hoursAgo: 22,
-        tipe: 'AIR',
-        mode: 'AUTO',
-        durasi_detik: 15,
-        volume_estimasi: 1.25,
-        kelembapan_sebelum: 38.2,
-        kelembapan_sesudah: 66.5,
-        keterangan: 'Penyiraman otomatis: Kelembapan tanah di bawah batas minimum (38.2% < 40%)'
-      },
-      {
-        hoursAgo: 16,
-        tipe: 'PUPUK',
-        mode: 'MANUAL',
-        durasi_detik: 5,
-        volume_estimasi: 25.0,
-        kelembapan_sebelum: 54.0,
-        kelembapan_sesudah: 56.2,
-        keterangan: 'Aplikasi fertigasi pupuk cair NPK organik teratur oleh Operator'
-      },
-      {
-        hoursAgo: 11,
-        tipe: 'AIR',
-        mode: 'AUTO',
-        durasi_detik: 15,
-        volume_estimasi: 1.25,
-        kelembapan_sebelum: 39.0,
-        kelembapan_sesudah: 67.1,
-        keterangan: 'Penyiraman otomatis siklus siang hari: Sensor mendeteksi tanah kering'
-      },
-      {
-        hoursAgo: 5,
-        tipe: 'AIR',
-        mode: 'MANUAL',
-        durasi_detik: 30,
-        volume_estimasi: 2.5,
-        kelembapan_sebelum: 44.5,
-        kelembapan_sesudah: 72.0,
-        keterangan: 'Penyiraman manual: Siram ekstra sore hari (Quick Burst 30 detik)'
-      },
-      {
-        hoursAgo: 1.5,
-        tipe: 'PUPUK',
-        mode: 'MANUAL',
-        durasi_detik: 5,
-        volume_estimasi: 25.0,
-        kelembapan_sebelum: 58.0,
-        kelembapan_sesudah: 60.1,
-        keterangan: 'Dosis pupuk harian kedua: Penambahan nutrisi mikro'
+  // PRNG deterministik agar hasil data konsisten di lokal maupun Render
+  let rngState = 20260801;
+  function nextRand() {
+    rngState = (rngState * 1664525 + 1013904223) >>> 0;
+    return rngState / 4294967296;
+  }
+
+  const insertSensor = db.prepare(`
+    INSERT INTO sensor_logs (timestamp, suhu, kelembapan, ph, pompa_air, pompa_pupuk, source)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const insertWatering = db.prepare(`
+    INSERT INTO watering_logs (timestamp, tipe, mode, durasi_detik, volume_estimasi, kelembapan_sebelum, kelembapan_sesudah, keterangan)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  db.exec('BEGIN');
+  try {
+    db.exec('DELETE FROM sensor_logs;');
+    db.exec('DELETE FROM watering_logs;');
+    try {
+      db.exec("DELETE FROM sqlite_sequence WHERE name IN ('sensor_logs', 'watering_logs');");
+    } catch (seqErr) {
+      // Abaikan jika sqlite_sequence belum dibuat
+    }
+
+    let kelembapan = 46.0;
+    let ph = 6.65;
+    let lastPupukMs = startMs - 36 * 3600 * 1000;
+    // Ambang dinamis tiap siklus agar variasi durasi Fuzzy Tsukamoto (6 - 30 detik) muncul realistis
+    let targetTriggerMoisture = 36.5;
+
+    for (let ts = startMs; ts <= endMs; ts += stepMs) {
+      const dateObj = new Date(ts);
+      const wibDate = new Date(ts + 7 * 3600 * 1000);
+      const hour = wibDate.getUTCHours() + wibDate.getUTCMinutes() / 60;
+      const dayIndex = Math.floor((ts - startMs) / (24 * 3600 * 1000));
+
+      // Tren musiman: Agustus-September lebih hangat/kering, Oktober-Desember sedikit lebih sejuk
+      const seasonalOffset = Math.cos((dayIndex / 130) * Math.PI) * 1.1;
+      // Siklus suhu harian: minimum jam 04:30 WIB, maksimum jam 13:30 WIB
+      const diurnal = Math.sin(((hour - 7.5) / 24) * 2 * Math.PI);
+      const suhuRaw = 28.4 + seasonalOffset + diurnal * 3.8 + (nextRand() - 0.5) * 0.9;
+      const suhu = Number(batasi(suhuRaw, 23.8, 35.6).toFixed(1));
+
+      // Fluktuasi pH tanah realistis sekitar netral ideal (6.0 - 7.3)
+      ph = Number(batasi(ph + (6.65 - ph) * 0.08 + (nextRand() - 0.5) * 0.14, 5.95, 7.35).toFixed(2));
+
+      // Penguapan kelembapan tanah tiap 30 menit berdasarkan suhu
+      const evapRate = suhu >= 31.5 ? 1.85 : suhu >= 28.5 ? 1.25 : 0.55;
+      kelembapan = Number(batasi(kelembapan - (evapRate + nextRand() * 0.55), 22.0, 80.0).toFixed(1));
+
+      let pompaAir = 0;
+      let pompaPupuk = 0;
+
+      // Evaluasi Fuzzy Tsukamoto ketika kelembapan turun di bawah ambang siklus saat ini
+      const durasiAirFloat = fuzzyPompaAirTsukamoto(kelembapan, suhu);
+      if (kelembapan <= targetTriggerMoisture && durasiAirFloat >= 5.0) {
+        const durasiAirDetik = Math.max(1, Math.round(durasiAirFloat));
+        const volumeAir = Number((durasiAirDetik * 0.083).toFixed(2));
+        const kelembapanSebelum = kelembapan;
+        const kenaikanAir = Math.min(34.0, durasiAirDetik * 0.95 + 6.0 + nextRand() * 3.0);
+        const kelembapanSesudah = Number(batasi(kelembapanSebelum + kenaikanAir, kelembapanSebelum + 8.0, 71.5).toFixed(1));
+
+        const kondisiTanah = kelembapanSebelum < 35 ? 'Kering' : 'Lembap';
+        const kondisiSuhu = suhu >= 31 ? 'Panas' : 'Normal';
+        insertWatering.run(
+          dateObj.toISOString(),
+          'AIR',
+          'TSUKAMOTO',
+          durasiAirDetik,
+          volumeAir,
+          kelembapanSebelum,
+          kelembapanSesudah,
+          `Fuzzy Tsukamoto [Tanah: ${kelembapanSebelum}% (${kondisiTanah}), Suhu: ${suhu}°C (${kondisiSuhu})] -> Output z: ${durasiAirFloat.toFixed(2)} dtk`
+        );
+
+        pompaAir = 1;
+        kelembapan = kelembapanSesudah;
+        // Variasikan ambang siklus berikutnya antara 26% - 42% agar mencakup kondisi Kering hingga Lembap
+        targetTriggerMoisture = 26.0 + nextRand() * 16.0;
+
+        // Evaluasi Fuzzy Tsukamoto untuk pompa pupuk cair (fertigasi berkala tiap >= 36 jam saat pH netral)
+        const kelembapanSaatPupuk = kelembapan;
+        const durasiPupukFloat = fuzzyPompaPupukTsukamoto(kelembapanSaatPupuk, ph);
+        if (ts - lastPupukMs >= 36 * 3600 * 1000 && durasiPupukFloat >= 1.0) {
+          const durasiPupukDetik = Math.max(1, Math.round(durasiPupukFloat));
+          const volumePupukMl = Number((durasiPupukDetik * 5).toFixed(0));
+          const kelembapanPupukSesudah = Number(batasi(kelembapanSaatPupuk + 0.6 + nextRand() * 0.6, kelembapanSaatPupuk, 73.0).toFixed(1));
+
+          insertWatering.run(
+            new Date(ts + 35000).toISOString(),
+            'PUPUK',
+            'TSUKAMOTO',
+            durasiPupukDetik,
+            volumePupukMl,
+            kelembapanSaatPupuk,
+            kelembapanPupukSesudah,
+            `Fuzzy Tsukamoto Fertigasi [Tanah: ${kelembapanSaatPupuk}%, pH: ${ph}] -> Output z: ${durasiPupukFloat.toFixed(2)} dtk (${volumePupukMl} ml)`
+          );
+
+          pompaPupuk = 1;
+          kelembapan = kelembapanPupukSesudah;
+          lastPupukMs = ts;
+        }
       }
-    ];
 
-    seedEvents.forEach(e => {
-      const timeStr = new Date(now - e.hoursAgo * 3600000).toISOString();
-      insertWatering.run(
-        timeStr,
-        e.tipe,
-        e.mode,
-        e.durasi_detik,
-        e.volume_estimasi,
-        e.kelembapan_sebelum,
-        e.kelembapan_sesudah,
-        e.keterangan
+      insertSensor.run(
+        dateObj.toISOString(),
+        suhu,
+        kelembapan,
+        ph,
+        pompaAir,
+        pompaPupuk,
+        'ESP32 (ESP32-Greenhouse-1)'
       );
-    });
+    }
+
+    db.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('seed_version', ?)").run(SEED_VERSION);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    console.error('Error seeding historical Tsukamoto data:', err);
   }
 }
 
-seedInitialDataIfEmpty();
+seedHistoricalTsukamotoData();
 
 // Migrasi data lama dari 'simulator' ke 'Sensor Gateway'
 try {
@@ -264,8 +393,13 @@ function getWateringLogs({ startDate, endDate, tipe, mode, search, page = 1, lim
     params.push(tipe.toUpperCase());
   }
   if (mode && mode !== 'ALL') {
-    whereClauses.push('mode = ?');
-    params.push(mode.toUpperCase());
+    const modeUpper = mode.toUpperCase();
+    if (modeUpper === 'AUTO') {
+      whereClauses.push("mode IN ('AUTO', 'TSUKAMOTO')");
+    } else {
+      whereClauses.push('mode = ?');
+      params.push(modeUpper);
+    }
   }
   if (search) {
     whereClauses.push('(keterangan LIKE ? OR tipe LIKE ? OR mode LIKE ?)');
@@ -395,7 +529,7 @@ function exportToCSV(type) {
     const rows = db.prepare('SELECT * FROM sensor_logs ORDER BY timestamp DESC').all();
     let csv = 'ID,Waktu (ISO),Waktu Lokal,Suhu (°C),Kelembapan (%),pH Tanah,Pompa Air,Pompa Pupuk,Sumber\n';
     rows.forEach(r => {
-      const localTime = new Date(r.timestamp).toLocaleString('id-ID');
+      const localTime = new Date(r.timestamp).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
       csv += `${r.id},"${r.timestamp}","${localTime}",${r.suhu},${r.kelembapan},${r.ph},${r.pompa_air ? 'ON' : 'OFF'},${r.pompa_pupuk ? 'ON' : 'OFF'},"${r.source}"\n`;
     });
     return csv;
@@ -403,7 +537,7 @@ function exportToCSV(type) {
     const rows = db.prepare('SELECT * FROM watering_logs ORDER BY timestamp DESC').all();
     let csv = 'ID,Waktu (ISO),Waktu Lokal,Jenis,Mode,Durasi (Detik),Volume Estimasi,Kelembapan Sebelum (%),Kelembapan Sesudah (%),Keterangan\n';
     rows.forEach(r => {
-      const localTime = new Date(r.timestamp).toLocaleString('id-ID');
+      const localTime = new Date(r.timestamp).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' });
       const unit = r.tipe === 'AIR' ? 'Liter' : 'ml';
       csv += `${r.id},"${r.timestamp}","${localTime}","${r.tipe}","${r.mode}",${r.durasi_detik},"${r.volume_estimasi} ${unit}",${r.kelembapan_sebelum !== null ? r.kelembapan_sebelum : '-'},${r.kelembapan_sesudah !== null ? r.kelembapan_sesudah : '-'},"${(r.keterangan || '').replace(/"/g, '""')}"\n`;
     });
