@@ -495,10 +495,11 @@ function getDatabaseSummary() {
     WHERE tipe = 'PUPUK'
   `).get();
 
-  // Today's watering count
-  const todayStart = new Date();
-  todayStart.setHours(0, 0, 0, 0);
-  const todayIso = todayStart.toISOString();
+  // Today's watering count (hitung awal hari dalam zona waktu WIB / Asia/Jakarta)
+  const wibOffsetMs = 7 * 3600 * 1000;
+  const wibNow = new Date(Date.now() + wibOffsetMs);
+  wibNow.setUTCHours(0, 0, 0, 0);
+  const todayIso = new Date(wibNow.getTime() - wibOffsetMs).toISOString();
 
   const todayWatering = db.prepare(`
     SELECT COUNT(*) as todayCount, SUM(volume_estimasi) as todayVolume

@@ -20,6 +20,15 @@ let activeWateringSession = null;
 let activePupukSession = null;
 let simCycleCounter = 0;
 
+function formatWibTime(date = new Date()) {
+  return date.toLocaleTimeString('id-ID', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    timeZone: 'Asia/Jakarta'
+  });
+}
+
 // ==========================================
 // SYSTEM STATE & CONFIGURATION
 // ==========================================
@@ -41,8 +50,8 @@ let systemState = {
     durasiPupuk: 10        // Detik durasi siram manual pupuk
   },
   settings: {
-    thresholdKelembapanMin: 40,   // % -> Trigger penyiraman jika < 40%
-    thresholdKelembapanMax: 65,   // % -> Berhenti menyiram jika >= 65%
+    thresholdKelembapanMin: 50,   // % -> Trigger penyiraman jika < 50%
+    thresholdKelembapanMax: 100,  // % -> Berhenti menyiram jika >= 100%
     durasiSiramOtomatisDetik: 60,  // Detik durasi siram per siklus di mode auto (default 1 menit)
     dosisPupukMl: 25,             // Takaran dosis pupuk per penyiraman
     databaseIntervalMenit: 10,    // Interval input database: 10, 15, 30, atau 60 menit
@@ -51,7 +60,7 @@ let systemState = {
   statusPerangkat: {
     online: true,
     tipe: 'Gateway Terhubung',
-    terakhirSinkron: new Date().toLocaleTimeString('id-ID'),
+    terakhirSinkron: formatWibTime(),
     ipKlien: '127.0.0.1'
   },
   tangkiAir: 85,          // % kapasitas tangki air
@@ -77,7 +86,7 @@ for (let i = 19; i >= 0; i--) {
     tsukamotoPupuk: Number(db.fuzzyPompaPupukTsukamoto(kelembapanVal, phVal).toFixed(2)),
     pompaAir: false,
     pompaPupuk: false,
-    timestamp: time.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    timestamp: formatWibTime(time)
   });
 }
 
@@ -85,14 +94,14 @@ for (let i = 19; i >= 0; i--) {
 let activityLogs = [
   {
     id: 1,
-    waktu: new Date().toLocaleTimeString('id-ID'),
+    waktu: formatWibTime(),
     kategori: 'SISTEM',
     tipe: 'info',
     pesan: 'Sistem Monitoring & Kontrol Penyiraman Otomatis berhasil diinisialisasi.'
   },
   {
     id: 2,
-    waktu: new Date().toLocaleTimeString('id-ID'),
+    waktu: formatWibTime(),
     kategori: 'MODE',
     tipe: 'success',
     pesan: 'Mode AUTO aktif. Pemantauan kelembapan otomatis berjalan.'
@@ -102,7 +111,7 @@ let activityLogs = [
 function addLog(kategori, pesan, tipe = 'info') {
   const log = {
     id: Date.now(),
-    waktu: new Date().toLocaleTimeString('id-ID'),
+    waktu: formatWibTime(),
     kategori,
     tipe,
     pesan
@@ -306,10 +315,10 @@ setInterval(() => {
   systemState.telemetry.nilaiTsukamoto = db.fuzzyNilaiTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu, systemState.telemetry.ph);
   systemState.telemetry.tsukamotoAir = Number(db.fuzzyPompaAirTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu).toFixed(2));
   systemState.telemetry.tsukamotoPupuk = Number(db.fuzzyPompaPupukTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.ph).toFixed(2));
-  systemState.statusPerangkat.terakhirSinkron = new Date().toLocaleTimeString('id-ID');
+  systemState.statusPerangkat.terakhirSinkron = formatWibTime();
 
   // Push ke history (maks 30 poin)
-  const timeFormatted = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const timeFormatted = formatWibTime();
   const point = {
     suhu: systemState.telemetry.suhu,
     kelembapan: systemState.telemetry.kelembapan,
@@ -382,7 +391,7 @@ app.post('/api/telemetry', (req, res) => {
   systemState.telemetry.timestamp = new Date().toISOString();
   systemState.statusPerangkat.online = true;
   systemState.statusPerangkat.tipe = deviceId ? `ESP32 (${deviceId})${modeFuzzy ? ` [${modeFuzzy}]` : ''}` : 'Perangkat IoT Terhubung';
-  systemState.statusPerangkat.terakhirSinkron = new Date().toLocaleTimeString('id-ID');
+  systemState.statusPerangkat.terakhirSinkron = formatWibTime();
   systemState.statusPerangkat.ipKlien = req.ip || req.socket.remoteAddress;
 
   // Nonaktifkan simulator jika hardware riil mulai mengirim data
@@ -472,7 +481,7 @@ app.post('/api/telemetry', (req, res) => {
   systemState.telemetry.tsukamotoAir = tsukamotoAir;
   systemState.telemetry.tsukamotoPupuk = tsukamotoPupuk;
 
-  const timeFormatted = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const timeFormatted = formatWibTime();
   const point = {
     suhu: systemState.telemetry.suhu,
     kelembapan: systemState.telemetry.kelembapan,

@@ -178,7 +178,8 @@ document.addEventListener('DOMContentLoaded', () => {
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
-      hour12: false
+      hour12: false,
+      timeZone: 'Asia/Jakarta'
     });
     clockEl.textContent = `${timeStr} WIB`;
   }
@@ -283,8 +284,8 @@ document.addEventListener('DOMContentLoaded', () => {
       // Render rows
       tbody.innerHTML = result.data.map(item => {
         const dateObj = new Date(item.timestamp);
-        const formattedTime = dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        const formattedDate = dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+        const formattedTime = dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Jakarta' });
+        const formattedDate = dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
         // pH category
         let phBadgeClass = 'badge-tag auto';
@@ -406,8 +407,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
       tbody.innerHTML = result.data.map(item => {
         const dateObj = new Date(item.timestamp);
-        const formattedTime = dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        const formattedDate = dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' });
+        const formattedTime = dateObj.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Jakarta' });
+        const formattedDate = dateObj.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' });
 
         const isWater = item.tipe === 'AIR';
         const typeBadge = isWater
@@ -697,10 +698,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const d = new Date(isoStr);
     if (Number.isNaN(d.getTime())) return isoStr;
     if (range === '24H') {
-      return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' });
     }
-    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }) + ' ' +
-      d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', timeZone: 'Asia/Jakarta' }) + ' ' +
+      d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' });
   }
 
   async function loadCharts() {

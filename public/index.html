@@ -132,7 +132,7 @@
             </div>
             <p class="mode-description" id="modeDescriptionText">
               Sistem otomatis memantau kelembapan tanah. Pompa air akan aktif mandiri bila kelembapan &lt; <strong
-                id="descThreshMin">40%</strong> dan mati saat mencapai target <strong id="descThreshMax">65%</strong>.
+                id="descThreshMin">50%</strong> dan mati saat mencapai target <strong id="descThreshMax">100%</strong>.
             </p>
           </div>
         </div>
@@ -249,13 +249,13 @@
 
           <div class="card-footer-stats">
             <div class="stat-item">
-              <span class="stat-label">Batas Siram (Min)</span>
-              <span class="stat-val" id="moistureThreshMin">40 %</span>
+              <span class="stat-label">Batas Minimum Kelembapan</span>
+              <span class="stat-val" id="moistureThreshMin">50 %</span>
             </div>
             <div class="stat-divider"></div>
             <div class="stat-item">
               <span class="stat-label">Batas Cukup (Max)</span>
-              <span class="stat-val" id="moistureThreshMax">65 %</span>
+              <span class="stat-val" id="moistureThreshMax">100 %</span>
             </div>
             <div class="stat-divider"></div>
             <div class="stat-item">
@@ -528,7 +528,7 @@
                 <div class="chart-color-indicator dot-emerald"></div>
                 <div>
                   <h3 class="chart-title">Grafik Kelembapan Tanah (%)</h3>
-                  <span class="chart-subtitle">Respon penyiraman otomatis • Target 40% - 65%</span>
+                  <span class="chart-subtitle">Respon penyiraman otomatis • Target 50% - 100%</span>
                 </div>
               </div>
               <div class="chart-current-stat stat-emerald">
@@ -541,7 +541,7 @@
             <div class="chart-legend-row">
               <span class="legend-item"><span class="legend-box box-emerald"></span> Kelembapan (%)</span>
               <span class="legend-item"><span class="legend-line line-amber"></span> Batas Bawah Auto (<span
-                  id="legendThreshMin">40%</span>)</span>
+                  id="legendThreshMin">50%</span>)</span>
             </div>
           </div>
 
@@ -672,9 +672,9 @@
             <div class="form-group">
               <div class="form-label-row">
                 <label for="inputThreshMin">Ambang Batas Bawah Kelembapan (Trigger Nyala Pompa)</label>
-                <span class="range-display" id="displayThreshMin">40%</span>
+                <span class="range-display" id="displayThreshMin">50%</span>
               </div>
-              <input type="range" id="inputThreshMin" min="15" max="60" value="40" class="styled-range">
+              <input type="range" id="inputThreshMin" min="15" max="80" value="50" class="styled-range">
               <span class="input-hint">Jika kelembapan tanah di bawah nilai ini pada Mode AUTO, penyiraman air akan
                 otomatis menyala.</span>
             </div>
@@ -682,9 +682,9 @@
             <div class="form-group">
               <div class="form-label-row">
                 <label for="inputThreshMax">Target Kelembapan Maksimal (Trigger Mati Pompa)</label>
-                <span class="range-display" id="displayThreshMax">65%</span>
+                <span class="range-display" id="displayThreshMax">100%</span>
               </div>
-              <input type="range" id="inputThreshMax" min="50" max="90" value="65" class="styled-range">
+              <input type="range" id="inputThreshMax" min="50" max="100" value="100" class="styled-range">
               <span class="input-hint">Penyiraman akan berhenti otomatis jika kelembapan tanah telah mencapai persentase
                 ini.</span>
             </div>

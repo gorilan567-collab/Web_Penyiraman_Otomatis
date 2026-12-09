@@ -13,8 +13,8 @@
     telemetry: { suhu: 28.4, kelembapan: 45.0, ph: 6.8 },
     controls: { mode: 'auto', pompaAir: false, pompaPupuk: false, durasiSiram: 15, durasiPupuk: 10 },
     settings: {
-      thresholdKelembapanMin: 40,
-      thresholdKelembapanMax: 65,
+      thresholdKelembapanMin: 50,
+      thresholdKelembapanMax: 100,
       durasiSiramOtomatisDetik: 60,
       databaseIntervalMenit: 10,
       simulationActive: true
@@ -822,7 +822,7 @@
             y: {
               ...commonOptions.scales.y,
               suggestedMin: 15,
-              suggestedMax: 85
+              suggestedMax: 100
             }
           }
         }
@@ -1103,7 +1103,8 @@
     const timeStr = now.toLocaleTimeString('id-ID', {
       hour: '2-digit',
       minute: '2-digit',
-      second: '2-digit'
+      second: '2-digit',
+      timeZone: 'Asia/Jakarta'
     });
     clockEl.textContent = `${timeStr} WIB`;
   }
