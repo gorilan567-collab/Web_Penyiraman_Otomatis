@@ -74,104 +74,127 @@ function batasi(x, min, max) {
   return Math.min(max, Math.max(min, x));
 }
 
-function tanahKering(x) { return trapesium(x, 0, 0, 30, 50); }
-function tanahLembap(x) { return segitiga(x, 30, 50, 70); }
-function tanahBasah(x) { return trapesium(x, 50, 70, 100, 100); }
-function suhuPanas(x) { return trapesium(x, 30, 35, 50, 50); }
-function phAsam(x) { return trapesium(x, 0, 0, 5.5, 6.5); }
-function phNetral(x) { return segitiga(x, 5.5, 6.5, 7.5); }
-function phBasa(x) { return trapesium(x, 6.5, 7.5, 14, 14); }
+// Range Input Sesuai Dokumen 27 Rules Fuzzy Tsukamoto:
+// Suhu: Dingin (22-25°C), Normal (25-30°C), Panas (30-34°C)
+// Kelembapan Tanah: Kering (0-30%), Lembap (30-60%), Basah (60-100%)
+// pH Tanah: Asam (0-6.5), Netral (6.5-7.5), Basa (7.5-14)
+function suhuDingin(x) { return trapesium(x, 0, 0, 22, 25); }
+function suhuNormal(x) { return trapesium(x, 22, 25, 30, 34); }
+function suhuPanas(x) { return trapesium(x, 30, 34, 60, 60); }
 
-function fuzzyPompaAirTsukamoto(kelembapan, suhu) {
-  const MAX_AIR_SEC = 30.0;
-  const kering = tanahKering(kelembapan);
-  const lembap = tanahLembap(kelembapan);
-  const basah = tanahBasah(kelembapan);
-  const panas = suhuPanas(suhu);
+function tanahKering(x) { return trapesium(x, 0, 0, 25, 35); }
+function tanahLembap(x) { return trapesium(x, 25, 35, 55, 65); }
+function tanahBasah(x) { return trapesium(x, 55, 65, 100, 100); }
 
-  let sumZ = 0.0;
-  let sumAlpha = 0.0;
+function phAsam(x) { return trapesium(x, 0, 0, 6.0, 6.5); }
+function phNetral(x) { return trapesium(x, 6.0, 6.5, 7.5, 8.0); }
+function phBasa(x) { return trapesium(x, 7.5, 8.0, 14, 14); }
 
-  const tambahAturan = (alpha, outputOn) => {
-    if (alpha <= 0.0) return;
-    const z = outputOn ? MAX_AIR_SEC * alpha : 0.0;
-    sumZ += alpha * z;
-    sumAlpha += alpha;
-  };
+// Tabel 27 Aturan Fuzzy Tsukamoto [Suhu, Kelembapan, pH, Output Air, Output Pupuk]
+// Note 0% - 50% - 100% = durasi 0 - 1 menit (0 - 60 detik)
+const TSUKAMOTO_27_RULES = [
+  // Suhu Dingin
+  ['dingin', 'kering', 'asam',   'TINGGI', 'ZERO'],
+  ['dingin', 'kering', 'netral', 'SEDANG', 'ZERO'],
+  ['dingin', 'kering', 'basa',   'RENDAH', 'ZERO'],
+  ['dingin', 'lembap', 'asam',   'SEDANG', 'RENDAH'],
+  ['dingin', 'lembap', 'netral', 'RENDAH', 'RENDAH'],
+  ['dingin', 'lembap', 'basa',   'RENDAH', 'RENDAH'],
+  ['dingin', 'basah',  'asam',   'RENDAH', 'ZERO'],
+  ['dingin', 'basah',  'netral', 'RENDAH', 'ZERO'],
+  ['dingin', 'basah',  'basa',   'RENDAH', 'ZERO'],
+  // Suhu Normal
+  ['normal', 'kering', 'asam',   'TINGGI', 'ZERO'],
+  ['normal', 'kering', 'netral', 'TINGGI', 'ZERO'],
+  ['normal', 'kering', 'basa',   'SEDANG', 'ZERO'],
+  ['normal', 'lembap', 'asam',   'TINGGI', 'TINGGI'],
+  ['normal', 'lembap', 'netral', 'SEDANG', 'SEDANG'],
+  ['normal', 'lembap', 'basa',   'RENDAH', 'RENDAH'],
+  ['normal', 'basah',  'asam',   'SEDANG', 'TINGGI'],
+  ['normal', 'basah',  'netral', 'RENDAH', 'SEDANG'],
+  ['normal', 'basah',  'basa',   'RENDAH', 'RENDAH'],
+  // Suhu Panas
+  ['panas',  'kering', 'asam',   'TINGGI', 'ZERO'],
+  ['panas',  'kering', 'netral', 'TINGGI', 'ZERO'],
+  ['panas',  'kering', 'basa',   'TINGGI', 'ZERO'],
+  ['panas',  'lembap', 'asam',   'TINGGI', 'TINGGI'],
+  ['panas',  'lembap', 'netral', 'TINGGI', 'SEDANG'],
+  ['panas',  'lembap', 'basa',   'SEDANG', 'RENDAH'],
+  ['panas',  'basah',  'asam',   'TINGGI', 'TINGGI'],
+  ['panas',  'basah',  'netral', 'SEDANG', 'SEDANG'],
+  ['panas',  'basah',  'basa',   'RENDAH', 'RENDAH']
+];
 
-  tambahAturan(kering, true);
-  tambahAturan(Math.min(lembap, panas), true);
-  tambahAturan(Math.min(lembap, 1.0 - panas), false);
-  tambahAturan(basah, false);
-
-  if (sumAlpha <= 0.0) return 0.0;
-  return batasi(sumZ / sumAlpha, 0.0, MAX_AIR_SEC);
+function konsekuenTsukamoto(kategori, alpha) {
+  if (kategori === 'ZERO') return 0.0;
+  if (kategori === 'RENDAH') return 0.50 - 0.35 * alpha; // 15% - 50%
+  if (kategori === 'SEDANG') return 0.50;                // 50%
+  if (kategori === 'TINGGI') return 0.50 + 0.50 * alpha; // 50% - 100%
+  return 0.0;
 }
 
-function fuzzyPompaPupukTsukamoto(kelembapan, ph) {
-  const MAX_PUPUK_SEC = 5.0;
-  const kering = tanahKering(kelembapan);
-  const lembap = tanahLembap(kelembapan);
-  const basah = tanahBasah(kelembapan);
-  const asam = phAsam(ph);
-  const netral = phNetral(ph);
-  const basa = phBasa(ph);
-
-  let sumZ = 0.0;
-  let sumAlpha = 0.0;
-
-  const tambahAturan = (alpha, outputOn) => {
-    if (alpha <= 0.0) return;
-    const z = outputOn ? MAX_PUPUK_SEC * alpha : 0.0;
-    sumZ += alpha * z;
-    sumAlpha += alpha;
+function evaluasiTsukamoto27Rules(kelembapan, suhu = 28.0, ph = 6.8) {
+  const mSuhu = {
+    dingin: suhuDingin(suhu),
+    normal: suhuNormal(suhu),
+    panas: suhuPanas(suhu)
+  };
+  const mKelembapan = {
+    kering: tanahKering(kelembapan),
+    lembap: tanahLembap(kelembapan),
+    basah: tanahBasah(kelembapan)
+  };
+  const mPh = {
+    asam: phAsam(ph),
+    netral: phNetral(ph),
+    basa: phBasa(ph)
   };
 
-  tambahAturan(Math.min(kering, netral), true);
-  tambahAturan(Math.min(lembap, netral), true);
-  tambahAturan(basah, false);
-  tambahAturan(asam, false);
-  tambahAturan(basa, false);
+  let sumZAir = 0.0;
+  let sumZPupuk = 0.0;
+  let sumAlpha = 0.0;
 
-  if (sumAlpha <= 0.0) return 0.0;
-  return batasi(sumZ / sumAlpha, 0.0, MAX_PUPUK_SEC);
+  for (let i = 0; i < TSUKAMOTO_27_RULES.length; i++) {
+    const [sKey, kKey, pKey, outAir, outPupuk] = TSUKAMOTO_27_RULES[i];
+    const alpha = Math.min(mSuhu[sKey], mKelembapan[kKey], mPh[pKey]);
+    if (alpha <= 0.0) continue;
+
+    sumZAir += alpha * konsekuenTsukamoto(outAir, alpha);
+    sumZPupuk += alpha * konsekuenTsukamoto(outPupuk, alpha);
+    sumAlpha += alpha;
+  }
+
+  if (sumAlpha <= 0.0) {
+    return { airNorm: 0.0, pupukNorm: 0.0, durasiAirSec: 0.0, durasiPupukSec: 0.0 };
+  }
+
+  const MAX_DURASI_SEC = 60.0; // Note: 0% - 50% - 100% = durasi 0 - 1 menit
+  const airNorm = batasi(sumZAir / sumAlpha, 0.0, 1.0);
+  const pupukNorm = batasi(sumZPupuk / sumAlpha, 0.0, 1.0);
+
+  return {
+    airNorm: Number(airNorm.toFixed(3)),
+    pupukNorm: Number(pupukNorm.toFixed(3)),
+    durasiAirSec: Number((airNorm * MAX_DURASI_SEC).toFixed(2)),
+    durasiPupukSec: Number((pupukNorm * MAX_DURASI_SEC).toFixed(2))
+  };
 }
 
-// Nilai murni Fuzzy Tsukamoto (indeks crisp 0.000 - 1.000, bukan durasi/hasil penyiraman)
+function fuzzyPompaAirTsukamoto(kelembapan, suhu, ph = 6.8) {
+  return evaluasiTsukamoto27Rules(kelembapan, suhu, ph).durasiAirSec;
+}
+
+function fuzzyPompaPupukTsukamoto(kelembapan, ph, suhu = 28.0) {
+  return evaluasiTsukamoto27Rules(kelembapan, suhu, ph).durasiPupukSec;
+}
+
+// Nilai murni Fuzzy Tsukamoto (indeks crisp 0.000 - 1.000 berdasarkan 27 aturan)
 function fuzzyNilaiTsukamoto(kelembapan, suhu, ph = 6.8) {
-  const kering = tanahKering(kelembapan);
-  const lembap = tanahLembap(kelembapan);
-  const basah = tanahBasah(kelembapan);
-  const panas = suhuPanas(suhu);
-  const asam = phAsam(ph);
-  const netral = phNetral(ph);
-  const basa = phBasa(ph);
-
-  let sumZ = 0.0;
-  let sumAlpha = 0.0;
-
-  const tambahAturanNilai = (alpha, aktif) => {
-    if (alpha <= 0.0) return;
-    const z = aktif ? alpha : 0.0;
-    sumZ += alpha * z;
-    sumAlpha += alpha;
-  };
-
-  tambahAturanNilai(kering, true);
-  tambahAturanNilai(Math.min(lembap, panas), true);
-  tambahAturanNilai(Math.min(lembap, 1.0 - panas), false);
-  tambahAturanNilai(basah, false);
-  tambahAturanNilai(Math.min(kering, netral), true);
-  tambahAturanNilai(Math.min(lembap, netral), true);
-  tambahAturanNilai(asam, false);
-  tambahAturanNilai(basa, false);
-
-  if (sumAlpha <= 0.0) return 0.0;
-  return Number(batasi(sumZ / sumAlpha, 0.0, 1.0).toFixed(3));
+  return evaluasiTsukamoto27Rules(kelembapan, suhu, ph).airNorm;
 }
 
-// Ganti penuh database dengan data historis Fuzzy Tsukamoto dari 1 Agustus 2026 s.d. sekarang
-const SEED_VERSION = 'tsukamoto_aug_2026_v2';
+// Ganti penuh database dengan data historis Fuzzy Tsukamoto 27 Aturan dari 1 Agustus 2026 s.d. sekarang
+const SEED_VERSION = 'tsukamoto_27rules_aug_2026_v3';
 
 function seedHistoricalTsukamotoData() {
   const existingMeta = db.prepare("SELECT value FROM app_meta WHERE key = 'seed_version'").get();
@@ -240,17 +263,18 @@ function seedHistoricalTsukamotoData() {
       let pompaAir = 0;
       let pompaPupuk = 0;
 
-      // Evaluasi Fuzzy Tsukamoto ketika kelembapan turun di bawah ambang siklus saat ini
-      const durasiAirFloat = fuzzyPompaAirTsukamoto(kelembapan, suhu);
+      // Evaluasi Fuzzy Tsukamoto 27 aturan ketika kelembapan turun di bawah ambang siklus saat ini
+      const evalFuzzy = evaluasiTsukamoto27Rules(kelembapan, suhu, ph);
+      const durasiAirFloat = evalFuzzy.durasiAirSec;
       if (kelembapan <= targetTriggerMoisture && durasiAirFloat >= 5.0) {
         const durasiAirDetik = Math.max(1, Math.round(durasiAirFloat));
         const volumeAir = Number((durasiAirDetik * 0.083).toFixed(2));
         const kelembapanSebelum = kelembapan;
-        const kenaikanAir = Math.min(34.0, durasiAirDetik * 0.95 + 6.0 + nextRand() * 3.0);
+        const kenaikanAir = Math.min(34.0, durasiAirDetik * 0.65 + 6.0 + nextRand() * 3.0);
         const kelembapanSesudah = Number(batasi(kelembapanSebelum + kenaikanAir, kelembapanSebelum + 8.0, 71.5).toFixed(1));
 
-        const kondisiTanah = kelembapanSebelum < 35 ? 'Kering' : 'Lembap';
-        const kondisiSuhu = suhu >= 31 ? 'Panas' : 'Normal';
+        const kondisiTanah = kelembapanSebelum < 30 ? 'Kering' : (kelembapanSebelum <= 60 ? 'Lembap' : 'Basah');
+        const kondisiSuhu = suhu > 30 ? 'Panas' : (suhu < 25 ? 'Dingin' : 'Normal');
         insertWatering.run(
           dateObj.toISOString(),
           'AIR',
@@ -259,7 +283,7 @@ function seedHistoricalTsukamotoData() {
           volumeAir,
           kelembapanSebelum,
           kelembapanSesudah,
-          `Fuzzy Tsukamoto [Tanah: ${kelembapanSebelum}% (${kondisiTanah}), Suhu: ${suhu}°C (${kondisiSuhu})] -> Output z: ${durasiAirFloat.toFixed(2)} dtk`
+          `Fuzzy Tsukamoto 27-Rules [Tanah: ${kelembapanSebelum}% (${kondisiTanah}), Suhu: ${suhu}°C (${kondisiSuhu}), pH: ${ph}] -> Output z: ${durasiAirFloat.toFixed(2)} dtk`
         );
 
         pompaAir = 1;
@@ -267,9 +291,9 @@ function seedHistoricalTsukamotoData() {
         // Variasikan ambang siklus berikutnya antara 26% - 42% agar mencakup kondisi Kering hingga Lembap
         targetTriggerMoisture = 26.0 + nextRand() * 16.0;
 
-        // Evaluasi Fuzzy Tsukamoto untuk pompa pupuk cair (fertigasi berkala tiap >= 36 jam saat pH netral)
+        // Evaluasi Fuzzy Tsukamoto untuk pompa pupuk cair (fertigasi berkala tiap >= 36 jam)
         const kelembapanSaatPupuk = kelembapan;
-        const durasiPupukFloat = fuzzyPompaPupukTsukamoto(kelembapanSaatPupuk, ph);
+        const durasiPupukFloat = fuzzyPompaPupukTsukamoto(kelembapanSaatPupuk, ph, suhu);
         if (ts - lastPupukMs >= 36 * 3600 * 1000 && durasiPupukFloat >= 1.0) {
           const durasiPupukDetik = Math.max(1, Math.round(durasiPupukFloat));
           const volumePupukMl = Number((durasiPupukDetik * 5).toFixed(0));
@@ -413,11 +437,11 @@ function classifyTsukamotoRow(row) {
   const nilaiTsukamoto = fuzzyNilaiTsukamoto(row.kelembapan, row.suhu, row.ph);
   let kategoriTsukamoto = 'RENDAH';
   if (nilaiTsukamoto >= 0.6) kategoriTsukamoto = 'TINGGI';
-  else if (nilaiTsukamoto >= 0.3) kategoriTsukamoto = 'SEDANG';
+  else if (nilaiTsukamoto >= 0.35) kategoriTsukamoto = 'SEDANG';
 
-  const kondisiTanah = row.kelembapan < 35 ? 'Kering' : (row.kelembapan <= 65 ? 'Lembap' : 'Basah');
-  const kondisiSuhu = row.suhu >= 31 ? 'Panas' : (row.suhu < 24 ? 'Sejuk' : 'Normal');
-  const kondisiPh = row.ph < 6.0 ? 'Asam' : (row.ph > 7.2 ? 'Basa' : 'Netral');
+  const kondisiTanah = row.kelembapan < 30 ? 'Kering' : (row.kelembapan <= 60 ? 'Lembap' : 'Basah');
+  const kondisiSuhu = row.suhu > 30 ? 'Panas' : (row.suhu < 25 ? 'Dingin' : 'Normal');
+  const kondisiPh = row.ph < 6.5 ? 'Asam' : (row.ph <= 7.5 ? 'Netral' : 'Basa');
 
   return {
     id: row.id,
@@ -427,7 +451,7 @@ function classifyTsukamotoRow(row) {
     ph: row.ph,
     nilaiTsukamoto,
     kategoriTsukamoto,
-    statusLinguistik: `Tanah ${kondisiTanah} • Suhu ${kondisiSuhu} • pH ${kondisiPh}`,
+    statusLinguistik: `Suhu ${kondisiSuhu} • Tanah ${kondisiTanah} • pH ${kondisiPh}`,
     source: row.source
   };
 }

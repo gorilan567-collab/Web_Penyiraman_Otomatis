@@ -38,8 +38,8 @@ let systemState = {
     kelembapan: 45.0,        // % (Soil moisture)
     ph: 6.8,               // pH value
     nilaiTsukamoto: db.fuzzyNilaiTsukamoto(45.0, 28.4, 6.8),
-    tsukamotoAir: Number(db.fuzzyPompaAirTsukamoto(45.0, 28.4).toFixed(2)),
-    tsukamotoPupuk: Number(db.fuzzyPompaPupukTsukamoto(45.0, 6.8).toFixed(2)),
+    tsukamotoAir: Number(db.fuzzyPompaAirTsukamoto(45.0, 28.4, 6.8).toFixed(2)),
+    tsukamotoPupuk: Number(db.fuzzyPompaPupukTsukamoto(45.0, 6.8, 28.4).toFixed(2)),
     timestamp: new Date().toISOString()
   },
   controls: {
@@ -82,8 +82,8 @@ for (let i = 19; i >= 0; i--) {
     kelembapan: kelembapanVal,
     ph: phVal,
     nilaiTsukamoto: db.fuzzyNilaiTsukamoto(kelembapanVal, suhuVal, phVal),
-    tsukamotoAir: Number(db.fuzzyPompaAirTsukamoto(kelembapanVal, suhuVal).toFixed(2)),
-    tsukamotoPupuk: Number(db.fuzzyPompaPupukTsukamoto(kelembapanVal, phVal).toFixed(2)),
+    tsukamotoAir: Number(db.fuzzyPompaAirTsukamoto(kelembapanVal, suhuVal, phVal).toFixed(2)),
+    tsukamotoPupuk: Number(db.fuzzyPompaPupukTsukamoto(kelembapanVal, phVal, suhuVal).toFixed(2)),
     pompaAir: false,
     pompaPupuk: false,
     timestamp: formatWibTime(time)
@@ -313,8 +313,8 @@ setInterval(() => {
 
   systemState.telemetry.timestamp = new Date().toISOString();
   systemState.telemetry.nilaiTsukamoto = db.fuzzyNilaiTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu, systemState.telemetry.ph);
-  systemState.telemetry.tsukamotoAir = Number(db.fuzzyPompaAirTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu).toFixed(2));
-  systemState.telemetry.tsukamotoPupuk = Number(db.fuzzyPompaPupukTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.ph).toFixed(2));
+  systemState.telemetry.tsukamotoAir = Number(db.fuzzyPompaAirTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu, systemState.telemetry.ph).toFixed(2));
+  systemState.telemetry.tsukamotoPupuk = Number(db.fuzzyPompaPupukTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.ph, systemState.telemetry.suhu).toFixed(2));
   systemState.statusPerangkat.terakhirSinkron = formatWibTime();
 
   // Push ke history (maks 30 poin)
@@ -475,8 +475,8 @@ app.post('/api/telemetry', (req, res) => {
   });
 
   const nilaiTsukamoto = db.fuzzyNilaiTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu, systemState.telemetry.ph);
-  const tsukamotoAir = Number(db.fuzzyPompaAirTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu).toFixed(2));
-  const tsukamotoPupuk = Number(db.fuzzyPompaPupukTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.ph).toFixed(2));
+  const tsukamotoAir = Number(db.fuzzyPompaAirTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu, systemState.telemetry.ph).toFixed(2));
+  const tsukamotoPupuk = Number(db.fuzzyPompaPupukTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.ph, systemState.telemetry.suhu).toFixed(2));
   systemState.telemetry.nilaiTsukamoto = nilaiTsukamoto;
   systemState.telemetry.tsukamotoAir = tsukamotoAir;
   systemState.telemetry.tsukamotoPupuk = tsukamotoPupuk;

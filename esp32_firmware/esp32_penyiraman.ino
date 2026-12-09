@@ -84,9 +84,9 @@ const int PH_ADC_MAX = 4095;
 const float PH_TARGET_MIN = 5.5;
 const float PH_TARGET_MAX = 7.0;
 
-// Durasi Maksimum Output Fuzzy (detik)
-const float MAX_AIR_SEC   = 30.0;
-const float MAX_PUPUK_SEC = 5.0;
+// Durasi Maksimum Output Fuzzy (detik): Note 0% - 50% - 100% = 0 - 1 menit
+const float MAX_AIR_SEC   = 60.0;
+const float MAX_PUPUK_SEC = 60.0;
 
 // Interval Waktu Sistem (milidetik)
 const unsigned long INTERVAL_EVALUASI  = 30000; // Evaluasi fuzzy tiap 30 detik
@@ -165,130 +165,133 @@ float batasi(float x, float minimum, float maksimum) {
 }
 
 // --- FUZZIFIKASI KELEMBAPAN TANAH (0 - 100%) ---
+// KERING: 0% - 30%, LEMBAB: 30% - 60%, BASAH: 60% - 100%
 float tanahKering(float x) {
-  return trapesium(x, 0, 0, 30, 50);
+  return trapesium(x, 0, 0, 25, 35);
 }
 
 float tanahLembap(float x) {
-  return segitiga(x, 30, 50, 70);
+  return trapesium(x, 25, 35, 55, 65);
 }
 
 float tanahBasah(float x) {
-  return trapesium(x, 50, 70, 100, 100);
+  return trapesium(x, 55, 65, 100, 100);
 }
 
 // --- FUZZIFIKASI SUHU UDARA (°C) ---
+// DINGIN: 22°C - 25°C, NORMAL: 25°C - 30°C, PANAS: 30°C - 34°C
 float suhuDingin(float x) {
-  return trapesium(x, 0, 0, 20, 25);
+  return trapesium(x, 0, 0, 22, 25);
 }
 
 float suhuNormal(float x) {
-  return segitiga(x, 20, 27, 34);
+  return trapesium(x, 22, 25, 30, 34);
 }
 
 float suhuPanas(float x) {
-  return trapesium(x, 30, 35, 50, 50);
+  return trapesium(x, 30, 34, 60, 60);
 }
 
 // --- FUZZIFIKASI pH TANAH (Skala 0 - 14) ---
+// ASAM: 0 - 6.5, NETRAL: 6.5 - 7.5, BASA: 7.5 - 14
 float phAsam(float x) {
-  return trapesium(x, 0, 0, 5.5, 6.5);
+  return trapesium(x, 0, 0, 6.0, 6.5);
 }
 
 float phNetral(float x) {
-  return segitiga(x, 5.5, 6.5, 7.5);
+  return trapesium(x, 6.0, 6.5, 7.5, 8.0);
 }
 
 float phBasa(float x) {
-  return trapesium(x, 6.5, 7.5, 14, 14);
+  return trapesium(x, 7.5, 8.0, 14, 14);
 }
 
 // ==================================================
-// 6. INFERENSI & DEFUZZIFIKASI TSUKAMOTO
+// 6. INFERENSI & DEFUZZIFIKASI TSUKAMOTO (27 ATURAN)
 // ==================================================
-void tambahAturan(float alpha, bool outputOn, float maksimum,
-                  float &jumlahZ, float &jumlahAlpha) {
-  if (alpha <= 0.0) return;
+enum OutputLevel { OUT_ZERO = 0, OUT_RENDAH = 1, OUT_SEDANG = 2, OUT_TINGGI = 3 };
 
-  float z;
-  if (outputOn) {
-    z = maksimum * alpha;
-  } else {
-    z = 0.0; // Jika aturan adalah OFF (tidak menyiram), durasi target adalah 0 detik
+struct AturanTsukamoto27 {
+  uint8_t idxSuhu;       // 0=Dingin, 1=Normal, 2=Panas
+  uint8_t idxKelembapan; // 0=Kering, 1=Lembap, 2=Basah
+  uint8_t idxPh;         // 0=Asam, 1=Netral, 2=Basa
+  OutputLevel outAir;
+  OutputLevel outPupuk;
+};
+
+const AturanTsukamoto27 ATURAN_27[27] = {
+  // Suhu Dingin
+  {0, 0, 0, OUT_TINGGI, OUT_ZERO},
+  {0, 0, 1, OUT_SEDANG, OUT_ZERO},
+  {0, 0, 2, OUT_RENDAH, OUT_ZERO},
+  {0, 1, 0, OUT_SEDANG, OUT_RENDAH},
+  {0, 1, 1, OUT_RENDAH, OUT_RENDAH},
+  {0, 1, 2, OUT_RENDAH, OUT_RENDAH},
+  {0, 2, 0, OUT_RENDAH, OUT_ZERO},
+  {0, 2, 1, OUT_RENDAH, OUT_ZERO},
+  {0, 2, 2, OUT_RENDAH, OUT_ZERO},
+  // Suhu Normal
+  {1, 0, 0, OUT_TINGGI, OUT_ZERO},
+  {1, 0, 1, OUT_TINGGI, OUT_ZERO},
+  {1, 0, 2, OUT_SEDANG, OUT_ZERO},
+  {1, 1, 0, OUT_TINGGI, OUT_TINGGI},
+  {1, 1, 1, OUT_SEDANG, OUT_SEDANG},
+  {1, 1, 2, OUT_RENDAH, OUT_RENDAH},
+  {1, 2, 0, OUT_SEDANG, OUT_TINGGI},
+  {1, 2, 1, OUT_RENDAH, OUT_SEDANG},
+  {1, 2, 2, OUT_RENDAH, OUT_RENDAH},
+  // Suhu Panas
+  {2, 0, 0, OUT_TINGGI, OUT_ZERO},
+  {2, 0, 1, OUT_TINGGI, OUT_ZERO},
+  {2, 0, 2, OUT_TINGGI, OUT_ZERO},
+  {2, 1, 0, OUT_TINGGI, OUT_TINGGI},
+  {2, 1, 1, OUT_TINGGI, OUT_SEDANG},
+  {2, 1, 2, OUT_SEDANG, OUT_RENDAH},
+  {2, 2, 0, OUT_TINGGI, OUT_TINGGI},
+  {2, 2, 1, OUT_SEDANG, OUT_SEDANG},
+  {2, 2, 2, OUT_RENDAH, OUT_RENDAH}
+};
+
+float konsekuenNorm(OutputLevel lvl, float alpha) {
+  if (lvl == OUT_RENDAH) return 0.50f - 0.35f * alpha;
+  if (lvl == OUT_SEDANG) return 0.50f;
+  if (lvl == OUT_TINGGI) return 0.50f + 0.50f * alpha;
+  return 0.0f;
+}
+
+void evaluasi27Aturan(float kelembapan, float suhu, float ph, float &durasiAirOut, float &durasiPupukOut) {
+  float mSuhu[3] = { suhuDingin(suhu), suhuNormal(suhu), suhuPanas(suhu) };
+  float mKel[3]  = { tanahKering(kelembapan), tanahLembap(kelembapan), tanahBasah(kelembapan) };
+  float mPh[3]   = { phAsam(ph), phNetral(ph), phBasa(ph) };
+
+  float sumZAir = 0.0f, sumZPupuk = 0.0f, sumAlpha = 0.0f;
+  for (int i = 0; i < 27; i++) {
+    float alpha = min(mSuhu[ATURAN_27[i].idxSuhu], min(mKel[ATURAN_27[i].idxKelembapan], mPh[ATURAN_27[i].idxPh]));
+    if (alpha <= 0.0f) continue;
+    sumZAir   += alpha * konsekuenNorm(ATURAN_27[i].outAir, alpha);
+    sumZPupuk += alpha * konsekuenNorm(ATURAN_27[i].outPupuk, alpha);
+    sumAlpha  += alpha;
   }
 
-  jumlahZ += alpha * z;
-  jumlahAlpha += alpha;
+  if (sumAlpha <= 0.0f) {
+    durasiAirOut = 0.0f;
+    durasiPupukOut = 0.0f;
+    return;
+  }
+  durasiAirOut   = batasi((sumZAir / sumAlpha) * MAX_AIR_SEC, 0.0f, MAX_AIR_SEC);
+  durasiPupukOut = batasi((sumZPupuk / sumAlpha) * MAX_PUPUK_SEC, 0.0f, MAX_PUPUK_SEC);
 }
 
-float hasilTsukamoto(float jumlahZ, float jumlahAlpha, float maksimum) {
-  if (jumlahAlpha <= 0.0) return 0.0;
-  return batasi(jumlahZ / jumlahAlpha, 0.0, maksimum);
+float fuzzyPompaAir(float kelembapan, float suhu, float ph = 6.8f) {
+  float air = 0.0f, pupuk = 0.0f;
+  evaluasi27Aturan(kelembapan, suhu, ph, air, pupuk);
+  return air;
 }
 
-// --- LOGIKA OUTPUT FUZZY: POMPA AIR ---
-// Aturan:
-// 1. Tanah Kering -> Pompa Air ON
-// 2. Tanah Lembap DAN Suhu Panas -> Pompa Air ON
-// 3. Tanah Lembap DAN Suhu TIDAK Panas -> Pompa Air OFF
-// 4. Tanah Basah -> Pompa Air OFF
-float fuzzyPompaAir(float kelembapan, float suhu) {
-  float kering = tanahKering(kelembapan);
-  float lembap = tanahLembap(kelembapan);
-  float basah  = tanahBasah(kelembapan);
-  float panas  = suhuPanas(suhu);
-
-  float sumZ = 0.0;
-  float sumAlpha = 0.0;
-
-  // Aturan 1: Tanah kering -> ON
-  tambahAturan(kering, true, MAX_AIR_SEC, sumZ, sumAlpha);
-
-  // Aturan 2: Tanah lembap DAN suhu panas -> ON
-  tambahAturan(min(lembap, panas), true, MAX_AIR_SEC, sumZ, sumAlpha);
-
-  // Aturan 3: Tanah lembap DAN suhu tidak panas -> OFF
-  float tidakPanas = 1.0 - panas;
-  tambahAturan(min(lembap, tidakPanas), false, MAX_AIR_SEC, sumZ, sumAlpha);
-
-  // Aturan 4: Tanah basah -> OFF
-  tambahAturan(basah, false, MAX_AIR_SEC, sumZ, sumAlpha);
-
-  return hasilTsukamoto(sumZ, sumAlpha, MAX_AIR_SEC);
-}
-
-// --- LOGIKA OUTPUT FUZZY: POMPA PUPUK (FERTIGASI) ---
-// Aturan:
-// 1. Tanah Kering DAN pH Netral -> Pompa Pupuk ON
-// 2. Tanah Lembap DAN pH Netral -> Pompa Pupuk ON
-// 3. Tanah Basah -> Pompa Pupuk OFF
-// 4. pH Asam atau Basa -> Pompa Pupuk OFF
-float fuzzyPompaPupuk(float kelembapan, float ph) {
-  float kering = tanahKering(kelembapan);
-  float lembap = tanahLembap(kelembapan);
-  float basah  = tanahBasah(kelembapan);
-
-  float asam   = phAsam(ph);
-  float netral = phNetral(ph);
-  float basa   = phBasa(ph);
-
-  float sumZ = 0.0;
-  float sumAlpha = 0.0;
-
-  // Aturan 1: Tanah kering & pH netral -> ON
-  tambahAturan(min(kering, netral), true, MAX_PUPUK_SEC, sumZ, sumAlpha);
-
-  // Aturan 2: Tanah lembap & pH netral -> ON
-  tambahAturan(min(lembap, netral), true, MAX_PUPUK_SEC, sumZ, sumAlpha);
-
-  // Aturan 3: Tanah basah -> OFF
-  tambahAturan(basah, false, MAX_PUPUK_SEC, sumZ, sumAlpha);
-
-  // Aturan 4 & 5: pH asam atau basa -> OFF
-  tambahAturan(asam, false, MAX_PUPUK_SEC, sumZ, sumAlpha);
-  tambahAturan(basa, false, MAX_PUPUK_SEC, sumZ, sumAlpha);
-
-  return hasilTsukamoto(sumZ, sumAlpha, MAX_PUPUK_SEC);
+float fuzzyPompaPupuk(float kelembapan, float ph, float suhu = 28.0f) {
+  float air = 0.0f, pupuk = 0.0f;
+  evaluasi27Aturan(kelembapan, suhu, ph, air, pupuk);
+  return pupuk;
 }
 
 // ==================================================
@@ -417,8 +420,9 @@ void evaluasiFuzzyTsukamoto(unsigned long sekarang) {
     kelembapanTanah = bacaKelembapanTanah();
     phTanah         = bacaPH();
 
-    float durasiAir   = fuzzyPompaAir(kelembapanTanah, suhuUdara);
-    float durasiPupuk = fuzzyPompaPupuk(kelembapanTanah, phTanah);
+    float durasiAir   = 0.0f;
+    float durasiPupuk = 0.0f;
+    evaluasi27Aturan(kelembapanTanah, suhuUdara, phTanah, durasiAir, durasiPupuk);
 
     lastDurasiAirSec   = durasiAir;
     lastDurasiPupukSec = durasiPupuk;

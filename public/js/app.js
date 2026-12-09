@@ -37,80 +37,73 @@
   let chartPhInstance = null;
   let chartTsukamotoInstance = null;
 
-  // Fallback kalkulasi Fuzzy Tsukamoto di sisi klien (sinkron dengan ESP32 & Server)
-  function fuzzySegitiga(x, a, b, c) {
-    if (x <= a || x >= c) return 0.0;
-    if (x === b) return 1.0;
-    if (x < b) return (x - a) / (b - a);
-    return (c - x) / (c - b);
-  }
+  // Fallback kalkulasi Fuzzy Tsukamoto 27 Rules di sisi klien (sinkron dengan ESP32 & Server)
   function fuzzyTrapesium(x, a, b, c, d) {
     if (x < a || x > d) return 0.0;
     if (x >= b && x <= c) return 1.0;
     if (x < b) return b === a ? 1.0 : (x - a) / (b - a);
     return d === c ? 1.0 : (d - x) / (d - c);
   }
-  function calcTsukamotoAir(kelembapan, suhu) {
-    const MAX = 30.0;
-    const kering = fuzzyTrapesium(kelembapan, 0, 0, 30, 50);
-    const lembap = fuzzySegitiga(kelembapan, 30, 50, 70);
-    const basah = fuzzyTrapesium(kelembapan, 50, 70, 100, 100);
-    const panas = fuzzyTrapesium(suhu, 30, 35, 50, 50);
-    let sumZ = 0, sumAlpha = 0;
-    const add = (alpha, on) => {
-      if (alpha <= 0) return;
-      sumZ += alpha * (on ? MAX * alpha : 0);
-      sumAlpha += alpha;
-    };
-    add(kering, true);
-    add(Math.min(lembap, panas), true);
-    add(Math.min(lembap, 1 - panas), false);
-    add(basah, false);
-    return sumAlpha <= 0 ? 0 : Number(Math.min(MAX, Math.max(0, sumZ / sumAlpha)).toFixed(2));
+  const TSUKAMOTO_27_RULES = [
+    ['dingin', 'kering', 'asam',   'TINGGI', 'ZERO'],
+    ['dingin', 'kering', 'netral', 'SEDANG', 'ZERO'],
+    ['dingin', 'kering', 'basa',   'RENDAH', 'ZERO'],
+    ['dingin', 'lembap', 'asam',   'SEDANG', 'RENDAH'],
+    ['dingin', 'lembap', 'netral', 'RENDAH', 'RENDAH'],
+    ['dingin', 'lembap', 'basa',   'RENDAH', 'RENDAH'],
+    ['dingin', 'basah',  'asam',   'RENDAH', 'ZERO'],
+    ['dingin', 'basah',  'netral', 'RENDAH', 'ZERO'],
+    ['dingin', 'basah',  'basa',   'RENDAH', 'ZERO'],
+    ['normal', 'kering', 'asam',   'TINGGI', 'ZERO'],
+    ['normal', 'kering', 'netral', 'TINGGI', 'ZERO'],
+    ['normal', 'kering', 'basa',   'SEDANG', 'ZERO'],
+    ['normal', 'lembap', 'asam',   'TINGGI', 'TINGGI'],
+    ['normal', 'lembap', 'netral', 'SEDANG', 'SEDANG'],
+    ['normal', 'lembap', 'basa',   'RENDAH', 'RENDAH'],
+    ['normal', 'basah',  'asam',   'SEDANG', 'TINGGI'],
+    ['normal', 'basah',  'netral', 'RENDAH', 'SEDANG'],
+    ['normal', 'basah',  'basa',   'RENDAH', 'RENDAH'],
+    ['panas',  'kering', 'asam',   'TINGGI', 'ZERO'],
+    ['panas',  'kering', 'netral', 'TINGGI', 'ZERO'],
+    ['panas',  'kering', 'basa',   'TINGGI', 'ZERO'],
+    ['panas',  'lembap', 'asam',   'TINGGI', 'TINGGI'],
+    ['panas',  'lembap', 'netral', 'TINGGI', 'SEDANG'],
+    ['panas',  'lembap', 'basa',   'SEDANG', 'RENDAH'],
+    ['panas',  'basah',  'asam',   'TINGGI', 'TINGGI'],
+    ['panas',  'basah',  'netral', 'SEDANG', 'SEDANG'],
+    ['panas',  'basah',  'basa',   'RENDAH', 'RENDAH']
+  ];
+  function konsekuenTsukamoto(kategori, alpha) {
+    if (kategori === 'ZERO') return 0.0;
+    if (kategori === 'RENDAH') return 0.50 - 0.35 * alpha;
+    if (kategori === 'SEDANG') return 0.50;
+    if (kategori === 'TINGGI') return 0.50 + 0.50 * alpha;
+    return 0.0;
   }
-  function calcTsukamotoPupuk(kelembapan, ph) {
-    const MAX = 5.0;
-    const kering = fuzzyTrapesium(kelembapan, 0, 0, 30, 50);
-    const lembap = fuzzySegitiga(kelembapan, 30, 50, 70);
-    const basah = fuzzyTrapesium(kelembapan, 50, 70, 100, 100);
-    const asam = fuzzyTrapesium(ph, 0, 0, 5.5, 6.5);
-    const netral = fuzzySegitiga(ph, 5.5, 6.5, 7.5);
-    const basa = fuzzyTrapesium(ph, 6.5, 7.5, 14, 14);
-    let sumZ = 0, sumAlpha = 0;
-    const add = (alpha, on) => {
-      if (alpha <= 0) return;
-      sumZ += alpha * (on ? MAX * alpha : 0);
-      sumAlpha += alpha;
+  function calcNilaiTsukamoto(kelembapan, suhu = 28.0, ph = 6.8) {
+    const mSuhu = {
+      dingin: fuzzyTrapesium(suhu, 0, 0, 22, 25),
+      normal: fuzzyTrapesium(suhu, 22, 25, 30, 34),
+      panas: fuzzyTrapesium(suhu, 30, 34, 60, 60)
     };
-    add(Math.min(kering, netral), true);
-    add(Math.min(lembap, netral), true);
-    add(basah, false);
-    add(asam, false);
-    add(basa, false);
-    return sumAlpha <= 0 ? 0 : Number(Math.min(MAX, Math.max(0, sumZ / sumAlpha)).toFixed(2));
-  }
-  function calcNilaiTsukamoto(kelembapan, suhu, ph = 6.8) {
-    const kering = fuzzyTrapesium(kelembapan, 0, 0, 30, 50);
-    const lembap = fuzzySegitiga(kelembapan, 30, 50, 70);
-    const basah = fuzzyTrapesium(kelembapan, 50, 70, 100, 100);
-    const panas = fuzzyTrapesium(suhu, 30, 35, 50, 50);
-    const asam = fuzzyTrapesium(ph, 0, 0, 5.5, 6.5);
-    const netral = fuzzySegitiga(ph, 5.5, 6.5, 7.5);
-    const basa = fuzzyTrapesium(ph, 6.5, 7.5, 14, 14);
-    let sumZ = 0, sumAlpha = 0;
-    const add = (alpha, aktif) => {
-      if (alpha <= 0) return;
-      sumZ += alpha * (aktif ? alpha : 0);
-      sumAlpha += alpha;
+    const mKel = {
+      kering: fuzzyTrapesium(kelembapan, 0, 0, 25, 35),
+      lembap: fuzzyTrapesium(kelembapan, 25, 35, 55, 65),
+      basah: fuzzyTrapesium(kelembapan, 55, 65, 100, 100)
     };
-    add(kering, true);
-    add(Math.min(lembap, panas), true);
-    add(Math.min(lembap, 1 - panas), false);
-    add(basah, false);
-    add(Math.min(kering, netral), true);
-    add(Math.min(lembap, netral), true);
-    add(asam, false);
-    add(basa, false);
+    const mPh = {
+      asam: fuzzyTrapesium(ph, 0, 0, 6.0, 6.5),
+      netral: fuzzyTrapesium(ph, 6.0, 6.5, 7.5, 8.0),
+      basa: fuzzyTrapesium(ph, 7.5, 8.0, 14, 14)
+    };
+    let sumZ = 0, sumAlpha = 0;
+    for (let i = 0; i < TSUKAMOTO_27_RULES.length; i++) {
+      const [sKey, kKey, pKey, outAir] = TSUKAMOTO_27_RULES[i];
+      const alpha = Math.min(mSuhu[sKey], mKel[kKey], mPh[pKey]);
+      if (alpha <= 0) continue;
+      sumZ += alpha * konsekuenTsukamoto(outAir, alpha);
+      sumAlpha += alpha;
+    }
     return sumAlpha <= 0 ? 0 : Number(Math.min(1, Math.max(0, sumZ / sumAlpha)).toFixed(3));
   }
 
