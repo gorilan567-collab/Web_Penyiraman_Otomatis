@@ -638,16 +638,16 @@ document.addEventListener('DOMContentLoaded', () => {
     downloadCSV('sensor', 'Sensor Telemetri');
   });
 
-  // Tombol Unduh CSV - Riwayat Penyiraman
+  // Tombol Unduh CSV - Database Tsukamoto
   document.getElementById('btnDownloadWateringCsv')?.addEventListener('click', () => {
-    downloadCSV('watering', 'Riwayat Penyiraman');
+    downloadCSV('watering', 'Database Tsukamoto');
   });
 
   // Tombol Unduh CSV - Seluruh Database (kedua tabel sekaligus)
   document.getElementById('btnDownloadAllCsv')?.addEventListener('click', () => {
     // Unduh sensor dulu, lalu pupuk dengan jeda singkat
     downloadCSV('sensor', 'Sensor');
-    setTimeout(() => downloadCSV('watering', 'Penyiraman'), 800);
+    setTimeout(() => downloadCSV('watering', 'Database Tsukamoto'), 800);
   });
 
   // ==========================================

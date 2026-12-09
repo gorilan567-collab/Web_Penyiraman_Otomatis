@@ -28,6 +28,8 @@ let systemState = {
     suhu: 28.4,            // Celsius
     kelembapan: 45.0,        // % (Soil moisture)
     ph: 6.8,               // pH value
+    tsukamotoAir: Number(db.fuzzyPompaAirTsukamoto(45.0, 28.4).toFixed(2)),
+    tsukamotoPupuk: Number(db.fuzzyPompaPupukTsukamoto(45.0, 6.8).toFixed(2)),
     timestamp: new Date().toISOString()
   },
   controls: {
@@ -62,10 +64,15 @@ let historyData = [];
 const initTime = Date.now();
 for (let i = 19; i >= 0; i--) {
   const time = new Date(initTime - i * 3000);
+  const suhuVal = Number((27.8 + Math.sin(i * 0.4) * 1.2).toFixed(1));
+  const kelembapanVal = Number((48 - (i * 0.25) + (Math.random() * 2 - 1)).toFixed(1));
+  const phVal = Number((6.7 + Math.sin(i * 0.2) * 0.15).toFixed(2));
   historyData.push({
-    suhu: Number((27.8 + Math.sin(i * 0.4) * 1.2).toFixed(1)),
-    kelembapan: Number((48 - (i * 0.25) + (Math.random() * 2 - 1)).toFixed(1)),
-    ph: Number((6.7 + Math.sin(i * 0.2) * 0.15).toFixed(2)),
+    suhu: suhuVal,
+    kelembapan: kelembapanVal,
+    ph: phVal,
+    tsukamotoAir: Number(db.fuzzyPompaAirTsukamoto(kelembapanVal, suhuVal).toFixed(2)),
+    tsukamotoPupuk: Number(db.fuzzyPompaPupukTsukamoto(kelembapanVal, phVal).toFixed(2)),
     pompaAir: false,
     pompaPupuk: false,
     timestamp: time.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
@@ -294,6 +301,8 @@ setInterval(() => {
   systemState.telemetry.ph = newPh;
 
   systemState.telemetry.timestamp = new Date().toISOString();
+  systemState.telemetry.tsukamotoAir = Number(db.fuzzyPompaAirTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu).toFixed(2));
+  systemState.telemetry.tsukamotoPupuk = Number(db.fuzzyPompaPupukTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.ph).toFixed(2));
   systemState.statusPerangkat.terakhirSinkron = new Date().toLocaleTimeString('id-ID');
 
   // Push ke history (maks 30 poin)
@@ -302,6 +311,8 @@ setInterval(() => {
     suhu: systemState.telemetry.suhu,
     kelembapan: systemState.telemetry.kelembapan,
     ph: systemState.telemetry.ph,
+    tsukamotoAir: systemState.telemetry.tsukamotoAir,
+    tsukamotoPupuk: systemState.telemetry.tsukamotoPupuk,
     pompaAir: systemState.controls.pompaAir,
     pompaPupuk: systemState.controls.pompaPupuk,
     timestamp: timeFormatted
@@ -450,11 +461,18 @@ app.post('/api/telemetry', (req, res) => {
     source: deviceId ? `ESP32 (${deviceId})` : 'ESP32'
   });
 
+  const tsukamotoAir = Number(db.fuzzyPompaAirTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu).toFixed(2));
+  const tsukamotoPupuk = Number(db.fuzzyPompaPupukTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.ph).toFixed(2));
+  systemState.telemetry.tsukamotoAir = tsukamotoAir;
+  systemState.telemetry.tsukamotoPupuk = tsukamotoPupuk;
+
   const timeFormatted = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
   const point = {
     suhu: systemState.telemetry.suhu,
     kelembapan: systemState.telemetry.kelembapan,
     ph: systemState.telemetry.ph,
+    tsukamotoAir,
+    tsukamotoPupuk,
     pompaAir: systemState.controls.pompaAir,
     pompaPupuk: systemState.controls.pompaPupuk,
     timestamp: timeFormatted

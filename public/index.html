@@ -60,7 +60,7 @@
           </svg>
           <span>Dashboard</span>
         </a>
-        <a href="database.html" class="nav-link-btn" title="Database Sensor & Riwayat Penyiraman Keseluruhan">
+        <a href="database.html" class="nav-link-btn" title="Database Sensor & Database Tsukamoto Keseluruhan">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <ellipse cx="12" cy="5" rx="9" ry="3"></ellipse>
             <path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"></path>
@@ -171,7 +171,7 @@
                 </svg>
               </div>
               <div>
-                <h3 class="sensor-name">Suhu Udara & Tanah</h3>
+                <h3 class="sensor-name">Suhu Udara</h3>
                 <span class="sensor-tag">Sensor DHT22 / DS18B20</span>
               </div>
             </div>
@@ -467,12 +467,12 @@
         </div>
       </section>
 
-      <!-- REAL-TIME CHARTS SECTION (GRAFIK SUHU, KELEMBAPAN TANAH, pH TANAH) -->
+      <!-- REAL-TIME CHARTS SECTION (GRAFIK SUHU, KELEMBAPAN TANAH, pH TANAH, NILAI TSUKAMOTO) -->
       <section class="charts-section" aria-label="Grafik Real-Time Sensor">
         <div class="section-title-bar">
           <div>
             <h2 class="section-title">Grafik Pemantauan Real-Time</h2>
-            <p class="section-subtitle">Visualisasi tren temporal data sensor suhu, kelembapan, dan pH tanah</p>
+            <p class="section-subtitle">Visualisasi tren temporal data sensor suhu, kelembapan, pH tanah, dan nilai Tsukamoto</p>
           </div>
 
           <div class="chart-controls-group">
@@ -565,6 +565,29 @@
             <div class="chart-legend-row">
               <span class="legend-item"><span class="legend-box box-violet"></span> Nilai pH</span>
               <span class="legend-item"><span class="legend-line line-green"></span> Batas Netral 7.0</span>
+            </div>
+          </div>
+
+          <!-- CHART 4: NILAI TSUKAMOTO -->
+          <div class="chart-card">
+            <div class="chart-header">
+              <div class="chart-title-area">
+                <div class="chart-color-indicator dot-cyan"></div>
+                <div>
+                  <h3 class="chart-title">Grafik Nilai Tsukamoto</h3>
+                  <span class="chart-subtitle">Output inferensi Fuzzy Tsukamoto real-time • Maks Air 30s / Pupuk 5s</span>
+                </div>
+              </div>
+              <div class="chart-current-stat stat-cyan">
+                <span id="chartStatTsukamoto">0.00</span> dtk
+              </div>
+            </div>
+            <div class="chart-canvas-wrap">
+              <canvas id="chartTsukamotoCanvas"></canvas>
+            </div>
+            <div class="chart-legend-row">
+              <span class="legend-item"><span class="legend-box box-cyan"></span> Output Air (dtk)</span>
+              <span class="legend-item"><span class="legend-box box-lime"></span> Output Pupuk (dtk)</span>
             </div>
           </div>
 

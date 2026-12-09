@@ -1433,7 +1433,7 @@ body {
 
 .charts-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1.5rem;
 }
 
@@ -1490,6 +1490,11 @@ body {
   box-shadow: 0 0 10px var(--violet-glow);
 }
 
+.dot-cyan {
+  background: var(--cyan-primary);
+  box-shadow: 0 0 10px var(--cyan-glow);
+}
+
 .chart-title {
   font-family: var(--font-heading);
   font-size: 1.05rem;
@@ -1518,6 +1523,10 @@ body {
 
 .stat-violet {
   color: var(--violet-primary);
+}
+
+.stat-cyan {
+  color: var(--cyan-primary);
 }
 
 .chart-canvas-wrap {
@@ -1557,6 +1566,14 @@ body {
 
 .box-violet {
   background: var(--violet-primary);
+}
+
+.box-cyan {
+  background: var(--cyan-primary);
+}
+
+.box-lime {
+  background: var(--fert-primary);
 }
 
 .legend-line {

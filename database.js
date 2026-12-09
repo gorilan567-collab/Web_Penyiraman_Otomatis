@@ -548,6 +548,8 @@ function exportToCSV(type) {
 
 module.exports = {
   db,
+  fuzzyPompaAirTsukamoto,
+  fuzzyPompaPupukTsukamoto,
   logSensorData,
   logWateringEvent,
   getSensorLogs,
