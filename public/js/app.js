@@ -89,6 +89,30 @@
     add(basa, false);
     return sumAlpha <= 0 ? 0 : Number(Math.min(MAX, Math.max(0, sumZ / sumAlpha)).toFixed(2));
   }
+  function calcNilaiTsukamoto(kelembapan, suhu, ph = 6.8) {
+    const kering = fuzzyTrapesium(kelembapan, 0, 0, 30, 50);
+    const lembap = fuzzySegitiga(kelembapan, 30, 50, 70);
+    const basah = fuzzyTrapesium(kelembapan, 50, 70, 100, 100);
+    const panas = fuzzyTrapesium(suhu, 30, 35, 50, 50);
+    const asam = fuzzyTrapesium(ph, 0, 0, 5.5, 6.5);
+    const netral = fuzzySegitiga(ph, 5.5, 6.5, 7.5);
+    const basa = fuzzyTrapesium(ph, 6.5, 7.5, 14, 14);
+    let sumZ = 0, sumAlpha = 0;
+    const add = (alpha, aktif) => {
+      if (alpha <= 0) return;
+      sumZ += alpha * (aktif ? alpha : 0);
+      sumAlpha += alpha;
+    };
+    add(kering, true);
+    add(Math.min(lembap, panas), true);
+    add(Math.min(lembap, 1 - panas), false);
+    add(basah, false);
+    add(Math.min(kering, netral), true);
+    add(Math.min(lembap, netral), true);
+    add(asam, false);
+    add(basa, false);
+    return sumAlpha <= 0 ? 0 : Number(Math.min(1, Math.max(0, sumZ / sumAlpha)).toFixed(3));
+  }
 
   // Audio Context (Synthesizer for tactile feedback)
   let audioCtx = null;
@@ -381,10 +405,10 @@
     // Nilai Tsukamoto Real-Time
     const elChartStatTsukamoto = document.getElementById('chartStatTsukamoto');
     if (elChartStatTsukamoto) {
-      const tsukamotoAirVal = systemState.telemetry.tsukamotoAir !== undefined
-        ? Number(systemState.telemetry.tsukamotoAir)
-        : calcTsukamotoAir(kelembapan, suhu);
-      elChartStatTsukamoto.textContent = tsukamotoAirVal.toFixed(2);
+      const nilaiTsukamotoVal = systemState.telemetry.nilaiTsukamoto !== undefined
+        ? Number(systemState.telemetry.nilaiTsukamoto)
+        : calcNilaiTsukamoto(kelembapan, suhu, ph);
+      elChartStatTsukamoto.textContent = nilaiTsukamotoVal.toFixed(3);
     }
   }
 
@@ -676,14 +700,11 @@
     const dataSuhu = chartDataHistory.map(d => d.suhu);
     const dataMoisture = chartDataHistory.map(d => d.kelembapan);
     const dataPh = chartDataHistory.map(d => d.ph);
-    const dataTsukamotoAir = chartDataHistory.map(d =>
-      d.tsukamotoAir !== undefined ? d.tsukamotoAir : calcTsukamotoAir(d.kelembapan, d.suhu)
-    );
-    const dataTsukamotoPupuk = chartDataHistory.map(d =>
-      d.tsukamotoPupuk !== undefined ? d.tsukamotoPupuk : calcTsukamotoPupuk(d.kelembapan, d.ph)
+    const dataNilaiTsukamoto = chartDataHistory.map(d =>
+      d.nilaiTsukamoto !== undefined ? d.nilaiTsukamoto : calcNilaiTsukamoto(d.kelembapan, d.suhu, d.ph)
     );
 
-    // Common Chart options
+    // Common Chart options (Tema Hijau-Putih)
     const commonOptions = {
       responsive: true,
       maintainAspectRatio: false,
@@ -695,10 +716,10 @@
       plugins: {
         legend: { display: false },
         tooltip: {
-          backgroundColor: 'rgba(15, 23, 42, 0.95)',
-          titleColor: '#f8fafc',
-          bodyColor: '#94a3b8',
-          borderColor: 'rgba(255, 255, 255, 0.1)',
+          backgroundColor: 'rgba(6, 78, 59, 0.95)',
+          titleColor: '#ffffff',
+          bodyColor: '#d1fae5',
+          borderColor: 'rgba(16, 185, 129, 0.35)',
           borderWidth: 1,
           padding: 10,
           displayColors: true,
@@ -710,11 +731,11 @@
       scales: {
         x: {
           grid: {
-            color: 'rgba(255, 255, 255, 0.04)',
+            color: 'rgba(16, 185, 129, 0.08)',
             drawBorder: false
           },
           ticks: {
-            color: '#64748b',
+            color: '#4b6b5c',
             font: { size: 10, family: 'Plus Jakarta Sans' },
             maxRotation: 0,
             autoSkip: true,
@@ -723,11 +744,11 @@
         },
         y: {
           grid: {
-            color: 'rgba(255, 255, 255, 0.05)',
+            color: 'rgba(16, 185, 129, 0.1)',
             drawBorder: false
           },
           ticks: {
-            color: '#64748b',
+            color: '#4b6b5c',
             font: { size: 10, family: 'Plus Jakarta Sans' }
           }
         }
@@ -845,7 +866,7 @@
       });
     }
 
-    // 4. Chart Nilai Tsukamoto
+    // 4. Chart Nilai Tsukamoto (Hanya Nilai Tsukamoto saja)
     const canvasTsukamoto = document.getElementById('chartTsukamotoCanvas');
     if (canvasTsukamoto) {
       const ctxTsukamoto = canvasTsukamoto.getContext('2d');
@@ -857,29 +878,16 @@
           labels,
           datasets: [
             {
-              label: 'Output Air Tsukamoto (dtk)',
-              data: dataTsukamotoAir,
-              borderColor: '#06b6d4',
-              backgroundColor: createChartGradient(ctxTsukamoto, 'rgba(6, 182, 212, 0.32)', 'rgba(6, 182, 212, 0.01)'),
+              label: 'Nilai Tsukamoto (z)',
+              data: dataNilaiTsukamoto,
+              borderColor: '#059669',
+              backgroundColor: createChartGradient(ctxTsukamoto, 'rgba(16, 185, 129, 0.28)', 'rgba(16, 185, 129, 0.02)'),
               borderWidth: 2.5,
               fill: true,
               tension: 0.35,
-              pointRadius: 2,
+              pointRadius: 2.5,
               pointHoverRadius: 6,
-              pointBackgroundColor: '#06b6d4'
-            },
-            {
-              label: 'Output Pupuk Tsukamoto (dtk)',
-              data: dataTsukamotoPupuk,
-              borderColor: '#84cc16',
-              backgroundColor: 'rgba(132, 204, 22, 0.08)',
-              borderWidth: 2,
-              borderDash: [5, 4],
-              fill: false,
-              tension: 0.35,
-              pointRadius: 2,
-              pointHoverRadius: 5,
-              pointBackgroundColor: '#84cc16'
+              pointBackgroundColor: '#059669'
             }
           ]
         },
@@ -889,8 +897,8 @@
             ...commonOptions.scales,
             y: {
               ...commonOptions.scales.y,
-              suggestedMin: 0,
-              suggestedMax: 30
+              min: 0,
+              max: 1
             }
           }
         }
@@ -905,8 +913,9 @@
     }
 
     const { timestamp, suhu, kelembapan, ph } = point;
-    const tsukamotoAir = point.tsukamotoAir !== undefined ? point.tsukamotoAir : calcTsukamotoAir(kelembapan, suhu);
-    const tsukamotoPupuk = point.tsukamotoPupuk !== undefined ? point.tsukamotoPupuk : calcTsukamotoPupuk(kelembapan, ph);
+    const nilaiTsukamoto = point.nilaiTsukamoto !== undefined
+      ? point.nilaiTsukamoto
+      : calcNilaiTsukamoto(kelembapan, suhu, ph);
 
     // Update Suhu
     chartSuhuInstance.data.labels.push(timestamp);
@@ -937,12 +946,10 @@
 
     // Update Nilai Tsukamoto
     chartTsukamotoInstance.data.labels.push(timestamp);
-    chartTsukamotoInstance.data.datasets[0].data.push(tsukamotoAir);
-    chartTsukamotoInstance.data.datasets[1].data.push(tsukamotoPupuk);
+    chartTsukamotoInstance.data.datasets[0].data.push(nilaiTsukamoto);
     if (chartTsukamotoInstance.data.labels.length > 30) {
       chartTsukamotoInstance.data.labels.shift();
       chartTsukamotoInstance.data.datasets[0].data.shift();
-      chartTsukamotoInstance.data.datasets[1].data.shift();
     }
     chartTsukamotoInstance.update('none');
   }
@@ -1375,7 +1382,6 @@
         if (chartTsukamotoInstance) {
           chartTsukamotoInstance.data.labels = [];
           chartTsukamotoInstance.data.datasets[0].data = [];
-          chartTsukamotoInstance.data.datasets[1].data = [];
           chartTsukamotoInstance.update();
         }
       });

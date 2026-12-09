@@ -248,6 +248,69 @@
         </div>
       </section>
 
+      <!-- TWO OVERALL CHART PANELS (DATABASE KESELURUHAN & DATA TSUKAMOTO KESELURUHAN) -->
+      <section class="db-charts-section" aria-label="Panel Grafik Database dan Tsukamoto Keseluruhan">
+        <div class="section-title-bar">
+          <div>
+            <h2 class="section-title">Visualisasi Grafik Keseluruhan</h2>
+            <p class="section-subtitle">Panel grafik riwayat database sensor keseluruhan dan nilai Fuzzy Tsukamoto keseluruhan</p>
+          </div>
+          <div class="db-chart-toolbar">
+            <label for="dbChartRangeSelect" class="interval-label">Rentang Grafik:</label>
+            <select id="dbChartRangeSelect" class="db-select" title="Pilih rentang waktu grafik keseluruhan">
+              <option value="ALL" selected>Keseluruhan Database</option>
+              <option value="30D">30 Hari Terakhir</option>
+              <option value="7D">7 Hari Terakhir</option>
+              <option value="24H">24 Jam Terakhir</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="db-charts-grid">
+          <!-- PANEL 1: GRAFIK DATABASE KESELURUHAN -->
+          <div class="db-chart-card">
+            <div class="db-chart-header">
+              <div class="chart-title-area">
+                <div class="chart-color-indicator dot-emerald"></div>
+                <div>
+                  <h3 class="db-chart-title">Grafik Database Keseluruhan</h3>
+                  <span class="chart-subtitle" id="dbOverallChartSubtitle">Rekap data sensor Suhu, Kelembapan &amp; pH Tanah keseluruhan</span>
+                </div>
+              </div>
+              <span class="db-chart-badge" id="dbOverallChartBadge">0 data</span>
+            </div>
+            <div class="db-chart-canvas-wrap">
+              <canvas id="dbOverallChartCanvas"></canvas>
+            </div>
+            <div class="chart-legend-row">
+              <span class="legend-item"><span class="legend-box box-amber"></span> Suhu (°C)</span>
+              <span class="legend-item"><span class="legend-box box-emerald"></span> Kelembapan (%)</span>
+              <span class="legend-item"><span class="legend-box box-violet"></span> pH Tanah</span>
+            </div>
+          </div>
+
+          <!-- PANEL 2: GRAFIK DATA TSUKAMOTO KESELURUHAN -->
+          <div class="db-chart-card">
+            <div class="db-chart-header">
+              <div class="chart-title-area">
+                <div class="chart-color-indicator dot-cyan"></div>
+                <div>
+                  <h3 class="db-chart-title">Grafik Data Tsukamoto Keseluruhan</h3>
+                  <span class="chart-subtitle" id="dbTsukamotoChartSubtitle">Tren nilai inferensi crisp Fuzzy Tsukamoto (skala 0.00 - 1.00)</span>
+                </div>
+              </div>
+              <span class="db-chart-badge" id="dbTsukamotoChartBadge">Rata-rata: 0.000</span>
+            </div>
+            <div class="db-chart-canvas-wrap">
+              <canvas id="dbTsukamotoChartCanvas"></canvas>
+            </div>
+            <div class="chart-legend-row">
+              <span class="legend-item"><span class="legend-box box-emerald"></span> Nilai Tsukamoto (z)</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- NAVIGATION TABS -->
       <div class="db-tabs-bar">
         <button class="db-tab-btn active" data-tab="sensor" id="tabBtnSensor">
@@ -478,7 +541,7 @@
         Pilih bagian arsip database yang ingin Anda bersihkan secara permanen:
       </p>
       <div style="margin-bottom: 1.25rem;">
-        <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.5rem; color: #fff;">
+        <label style="display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 0.5rem; color: var(--text-main);">
           Target Pembersihan:
         </label>
         <select id="clearTargetSelect" class="db-select" style="width: 100%;">
@@ -494,7 +557,8 @@
     </div>
   </div>
 
-  <!-- Database Controller (No Chart.js needed) -->
+  <!-- Chart.js & Database Controller -->
+  <script src="js/chart.min.js"></script>
   <script src="js/database.js"></script>
 </body>
 

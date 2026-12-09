@@ -28,6 +28,7 @@ let systemState = {
     suhu: 28.4,            // Celsius
     kelembapan: 45.0,        // % (Soil moisture)
     ph: 6.8,               // pH value
+    nilaiTsukamoto: db.fuzzyNilaiTsukamoto(45.0, 28.4, 6.8),
     tsukamotoAir: Number(db.fuzzyPompaAirTsukamoto(45.0, 28.4).toFixed(2)),
     tsukamotoPupuk: Number(db.fuzzyPompaPupukTsukamoto(45.0, 6.8).toFixed(2)),
     timestamp: new Date().toISOString()
@@ -71,6 +72,7 @@ for (let i = 19; i >= 0; i--) {
     suhu: suhuVal,
     kelembapan: kelembapanVal,
     ph: phVal,
+    nilaiTsukamoto: db.fuzzyNilaiTsukamoto(kelembapanVal, suhuVal, phVal),
     tsukamotoAir: Number(db.fuzzyPompaAirTsukamoto(kelembapanVal, suhuVal).toFixed(2)),
     tsukamotoPupuk: Number(db.fuzzyPompaPupukTsukamoto(kelembapanVal, phVal).toFixed(2)),
     pompaAir: false,
@@ -301,6 +303,7 @@ setInterval(() => {
   systemState.telemetry.ph = newPh;
 
   systemState.telemetry.timestamp = new Date().toISOString();
+  systemState.telemetry.nilaiTsukamoto = db.fuzzyNilaiTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu, systemState.telemetry.ph);
   systemState.telemetry.tsukamotoAir = Number(db.fuzzyPompaAirTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu).toFixed(2));
   systemState.telemetry.tsukamotoPupuk = Number(db.fuzzyPompaPupukTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.ph).toFixed(2));
   systemState.statusPerangkat.terakhirSinkron = new Date().toLocaleTimeString('id-ID');
@@ -311,6 +314,7 @@ setInterval(() => {
     suhu: systemState.telemetry.suhu,
     kelembapan: systemState.telemetry.kelembapan,
     ph: systemState.telemetry.ph,
+    nilaiTsukamoto: systemState.telemetry.nilaiTsukamoto,
     tsukamotoAir: systemState.telemetry.tsukamotoAir,
     tsukamotoPupuk: systemState.telemetry.tsukamotoPupuk,
     pompaAir: systemState.controls.pompaAir,
@@ -461,8 +465,10 @@ app.post('/api/telemetry', (req, res) => {
     source: deviceId ? `ESP32 (${deviceId})` : 'ESP32'
   });
 
+  const nilaiTsukamoto = db.fuzzyNilaiTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu, systemState.telemetry.ph);
   const tsukamotoAir = Number(db.fuzzyPompaAirTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.suhu).toFixed(2));
   const tsukamotoPupuk = Number(db.fuzzyPompaPupukTsukamoto(systemState.telemetry.kelembapan, systemState.telemetry.ph).toFixed(2));
+  systemState.telemetry.nilaiTsukamoto = nilaiTsukamoto;
   systemState.telemetry.tsukamotoAir = tsukamotoAir;
   systemState.telemetry.tsukamotoPupuk = tsukamotoPupuk;
 
@@ -471,6 +477,7 @@ app.post('/api/telemetry', (req, res) => {
     suhu: systemState.telemetry.suhu,
     kelembapan: systemState.telemetry.kelembapan,
     ph: systemState.telemetry.ph,
+    nilaiTsukamoto,
     tsukamotoAir,
     tsukamotoPupuk,
     pompaAir: systemState.controls.pompaAir,
@@ -760,12 +767,13 @@ app.get('/api/database/watering', (req, res) => {
   }
 });
 
-// Data chart historis untuk halaman database
+// Data chart historis keseluruhan untuk halaman database
 app.get('/api/database/chart', (req, res) => {
   try {
-    const limit = parseInt(req.query.limit) || 60;
-    const data = db.getChartHistory(limit);
-    res.json({ success: true, data });
+    const range = (req.query.range || 'ALL').toUpperCase();
+    const maxPoints = parseInt(req.query.maxPoints, 10) || 120;
+    const result = db.getOverallDatabaseChartData({ range, maxPoints });
+    res.json({ success: true, ...result });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

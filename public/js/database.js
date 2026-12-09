@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================
   const state = {
     activeTab: 'sensor',
+    chartRange: 'ALL',
     sensor: {
       page: 1,
       limit: 30,
@@ -69,6 +70,7 @@ document.addEventListener('DOMContentLoaded', () => {
       nextDbLogTime = now + dbIntervalMinutes * 60000;
       setTimeout(() => {
         fetchSummary();
+        loadCharts();
         if (state.activeTab === 'sensor') loadSensorData(state.sensor.page);
       }, 1500);
     }
@@ -89,6 +91,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function triggerAutoRefresh() {
     fetchSummary();
+    loadCharts();
     if (state.activeTab === 'sensor') loadSensorData(state.sensor.page);
     else if (state.activeTab === 'watering') loadWateringData(state.watering.page);
     const el = document.getElementById('autoRefreshCountdown');
@@ -147,6 +150,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (data.success) {
           nextDbLogTime = data.nextDbLogTime || (Date.now() + dbIntervalMinutes * 60000);
           fetchSummary();
+          loadCharts();
           loadSensorData(1);
           const badge = document.getElementById('dbNextInputCountdown');
           if (badge) {
@@ -300,7 +304,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <tr>
             <td style="font-weight: 700; color: var(--text-dim);">#${item.id}</td>
             <td>
-              <div style="font-weight: 600; color: #fff;">${formattedTime}</div>
+              <div style="font-weight: 600; color: var(--text-main);">${formattedTime}</div>
               <div style="font-size: 0.75rem; color: var(--text-dim);">${formattedDate}</div>
             </td>
             <td>
@@ -429,7 +433,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const deltaColor = delta >= 0 ? '#10b981' : '#f59e0b';
           deltaHtml = `
             <div style="font-size: 0.82rem;">
-              <span>${item.kelembapan_sebelum}%</span> ➔ <strong style="color: #fff;">${item.kelembapan_sesudah}%</strong>
+              <span>${item.kelembapan_sebelum}%</span> ➔ <strong style="color: var(--text-main);">${item.kelembapan_sesudah}%</strong>
               <small style="color: ${deltaColor}; margin-left: 4px;">(${delta >= 0 ? '+' : ''}${delta}%)</small>
             </div>
           `;
@@ -439,16 +443,16 @@ document.addEventListener('DOMContentLoaded', () => {
           <tr>
             <td style="font-weight: 700; color: var(--text-dim);">#${item.id}</td>
             <td>
-              <div style="font-weight: 600; color: #fff;">${formattedTime}</div>
+              <div style="font-weight: 600; color: var(--text-main);">${formattedTime}</div>
               <div style="font-size: 0.75rem; color: var(--text-dim);">${formattedDate}</div>
             </td>
             <td>${typeBadge}</td>
             <td>${modeBadge}</td>
             <td>
-              <span style="font-weight: 700; color: #fff;">${item.durasi_detik}</span> detik
+              <span style="font-weight: 700; color: var(--text-main);">${item.durasi_detik}</span> detik
             </td>
             <td>
-              <span style="font-weight: 700; color: ${isWater ? 'var(--cyan-primary)' : '#a3e635'};">
+              <span style="font-weight: 700; color: ${isWater ? 'var(--cyan-primary)' : '#4d7c0f'};">
                 ${volumeText}
               </span>
             </td>
@@ -683,12 +687,230 @@ document.addEventListener('DOMContentLoaded', () => {
     fetchSummary();
   });
 
-  // (Grafik historis telah dihapus sesuai permintaan)
+  // ==========================================
+  // 2 PANEL GRAFIK KESELURUHAN (DATABASE & TSUKAMOTO)
+  // ==========================================
+  let dbOverallChartInstance = null;
+  let dbTsukamotoChartInstance = null;
+
+  function formatChartLabel(isoStr, range) {
+    const d = new Date(isoStr);
+    if (Number.isNaN(d.getTime())) return isoStr;
+    if (range === '24H') {
+      return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    }
+    return d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }) + ' ' +
+      d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  async function loadCharts() {
+    if (typeof Chart === 'undefined') return;
+    try {
+      const params = new URLSearchParams({
+        range: state.chartRange,
+        maxPoints: 120
+      });
+      const res = await fetch(`/api/database/chart?${params.toString()}`);
+      const result = await res.json();
+      if (!result.success) return;
+
+      const points = result.points || [];
+      const totalRecords = result.totalRecords || 0;
+      const summary = result.summary || { avgTsukamoto: 0, minTsukamoto: 0, maxTsukamoto: 0, latestTsukamoto: 0 };
+
+      const badgeOverall = document.getElementById('dbOverallChartBadge');
+      if (badgeOverall) {
+        badgeOverall.textContent = `${totalRecords.toLocaleString('id-ID')} rekaman`;
+      }
+
+      const badgeTsukamoto = document.getElementById('dbTsukamotoChartBadge');
+      if (badgeTsukamoto) {
+        badgeTsukamoto.textContent = `Rata-rata: ${Number(summary.avgTsukamoto || 0).toFixed(3)} • Terkini: ${Number(summary.latestTsukamoto || 0).toFixed(3)}`;
+      }
+
+      const labels = points.map(p => formatChartLabel(p.timestamp, state.chartRange));
+      const suhuVals = points.map(p => p.suhu);
+      const moistureVals = points.map(p => p.kelembapan);
+      const phVals = points.map(p => p.ph);
+      const tsukamotoVals = points.map(p => p.nilaiTsukamoto);
+
+      const tooltipStyle = {
+        backgroundColor: 'rgba(6, 78, 59, 0.95)',
+        titleColor: '#ffffff',
+        bodyColor: '#d1fae5',
+        borderColor: 'rgba(16, 185, 129, 0.35)',
+        borderWidth: 1,
+        padding: 10,
+        displayColors: true,
+        usePointStyle: true
+      };
+
+      // Panel 1: Grafik Database Keseluruhan
+      const overallCanvas = document.getElementById('dbOverallChartCanvas');
+      if (overallCanvas) {
+        const ctxOverall = overallCanvas.getContext('2d');
+        if (dbOverallChartInstance) dbOverallChartInstance.destroy();
+
+        dbOverallChartInstance = new Chart(ctxOverall, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'Suhu (°C)',
+                data: suhuVals,
+                borderColor: '#d97706',
+                backgroundColor: 'rgba(217, 119, 6, 0.12)',
+                borderWidth: 2,
+                fill: false,
+                tension: 0.32,
+                pointRadius: 1.5,
+                pointHoverRadius: 5,
+                yAxisID: 'y'
+              },
+              {
+                label: 'Kelembapan Tanah (%)',
+                data: moistureVals,
+                borderColor: '#059669',
+                backgroundColor: 'rgba(16, 185, 129, 0.16)',
+                borderWidth: 2.2,
+                fill: true,
+                tension: 0.32,
+                pointRadius: 1.5,
+                pointHoverRadius: 5,
+                yAxisID: 'y'
+              },
+              {
+                label: 'pH Tanah',
+                data: phVals,
+                borderColor: '#7c3aed',
+                backgroundColor: 'rgba(124, 58, 237, 0.1)',
+                borderWidth: 2,
+                borderDash: [4, 3],
+                fill: false,
+                tension: 0.32,
+                pointRadius: 1.5,
+                pointHoverRadius: 5,
+                yAxisID: 'y1'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { display: false },
+              tooltip: tooltipStyle
+            },
+            scales: {
+              x: {
+                grid: { color: 'rgba(16, 185, 129, 0.08)' },
+                ticks: {
+                  color: '#4b6b5c',
+                  font: { size: 10, family: 'Plus Jakarta Sans' },
+                  maxRotation: 0,
+                  autoSkip: true,
+                  maxTicksLimit: 8
+                }
+              },
+              y: {
+                type: 'linear',
+                position: 'left',
+                suggestedMin: 15,
+                suggestedMax: 85,
+                title: { display: true, text: 'Suhu (°C) & Kelembapan (%)', color: '#059669', font: { size: 11, weight: '600' } },
+                grid: { color: 'rgba(16, 185, 129, 0.1)' },
+                ticks: { color: '#4b6b5c', font: { size: 10 } }
+              },
+              y1: {
+                type: 'linear',
+                position: 'right',
+                min: 4,
+                max: 9,
+                title: { display: true, text: 'pH Tanah', color: '#7c3aed', font: { size: 11, weight: '600' } },
+                grid: { drawOnChartArea: false },
+                ticks: { color: '#7c3aed', font: { size: 10 } }
+              }
+            }
+          }
+        });
+      }
+
+      // Panel 2: Grafik Data Tsukamoto Keseluruhan (Hanya Nilai Tsukamoto)
+      const tsukamotoCanvas = document.getElementById('dbTsukamotoChartCanvas');
+      if (tsukamotoCanvas) {
+        const ctxTsukamoto = tsukamotoCanvas.getContext('2d');
+        if (dbTsukamotoChartInstance) dbTsukamotoChartInstance.destroy();
+
+        const grad = ctxTsukamoto.createLinearGradient(0, 0, 0, 280);
+        grad.addColorStop(0, 'rgba(16, 185, 129, 0.30)');
+        grad.addColorStop(1, 'rgba(16, 185, 129, 0.02)');
+
+        dbTsukamotoChartInstance = new Chart(ctxTsukamoto, {
+          type: 'line',
+          data: {
+            labels,
+            datasets: [
+              {
+                label: 'Nilai Tsukamoto (z)',
+                data: tsukamotoVals,
+                borderColor: '#059669',
+                backgroundColor: grad,
+                borderWidth: 2.5,
+                fill: true,
+                tension: 0.32,
+                pointRadius: 1.5,
+                pointHoverRadius: 5,
+                pointBackgroundColor: '#059669'
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+              legend: { display: false },
+              tooltip: tooltipStyle
+            },
+            scales: {
+              x: {
+                grid: { color: 'rgba(16, 185, 129, 0.08)' },
+                ticks: {
+                  color: '#4b6b5c',
+                  font: { size: 10, family: 'Plus Jakarta Sans' },
+                  maxRotation: 0,
+                  autoSkip: true,
+                  maxTicksLimit: 8
+                }
+              },
+              y: {
+                min: 0,
+                max: 1,
+                title: { display: true, text: 'Nilai Tsukamoto (z)', color: '#059669', font: { size: 11, weight: '600' } },
+                grid: { color: 'rgba(16, 185, 129, 0.1)' },
+                ticks: { color: '#4b6b5c', font: { size: 10 } }
+              }
+            }
+          }
+        });
+      }
+    } catch (err) {
+      console.error('Gagal memuat grafik database keseluruhan:', err);
+    }
+  }
+
+  document.getElementById('dbChartRangeSelect')?.addEventListener('change', (e) => {
+    state.chartRange = e.target.value;
+    loadCharts();
+  });
 
   // Global Refresh Button
   document.getElementById('btnGlobalRefresh')?.addEventListener('click', () => {
-    nextRefreshAt = Date.now() + AUTO_REFRESH_INTERVAL_MS;
+    nextRefreshAt = Date.now() + 60 * 1000;
     fetchSummary();
+    loadCharts();
     if (state.activeTab === 'sensor') loadSensorData(state.sensor.page);
     else if (state.activeTab === 'watering') loadWateringData(state.watering.page);
   });
@@ -758,10 +980,12 @@ document.addEventListener('DOMContentLoaded', () => {
         const msg = JSON.parse(event.data);
         if (msg.type === 'DATABASE_CLEARED') {
           fetchSummary();
+          loadCharts();
           loadSensorData(state.sensor.page);
           loadWateringData(state.watering.page);
         } else if (msg.type === 'CONTROLS_UPDATE' || msg.type === 'DATABASE_UPDATED') {
           fetchSummary();
+          loadCharts();
           if (state.activeTab === 'sensor') loadSensorData(state.sensor.page);
           else if (state.activeTab === 'watering') loadWateringData(state.watering.page);
         } else if (msg.type === 'SETTINGS_UPDATE') {
@@ -792,6 +1016,7 @@ document.addEventListener('DOMContentLoaded', () => {
   // ==========================================
   fetchDbConfig();
   fetchSummary();
+  loadCharts();
   loadSensorData(1);
   loadWateringData(1);
 });

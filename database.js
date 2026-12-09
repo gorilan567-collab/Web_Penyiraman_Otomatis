@@ -137,6 +137,39 @@ function fuzzyPompaPupukTsukamoto(kelembapan, ph) {
   return batasi(sumZ / sumAlpha, 0.0, MAX_PUPUK_SEC);
 }
 
+// Nilai murni Fuzzy Tsukamoto (indeks crisp 0.000 - 1.000, bukan durasi/hasil penyiraman)
+function fuzzyNilaiTsukamoto(kelembapan, suhu, ph = 6.8) {
+  const kering = tanahKering(kelembapan);
+  const lembap = tanahLembap(kelembapan);
+  const basah = tanahBasah(kelembapan);
+  const panas = suhuPanas(suhu);
+  const asam = phAsam(ph);
+  const netral = phNetral(ph);
+  const basa = phBasa(ph);
+
+  let sumZ = 0.0;
+  let sumAlpha = 0.0;
+
+  const tambahAturanNilai = (alpha, aktif) => {
+    if (alpha <= 0.0) return;
+    const z = aktif ? alpha : 0.0;
+    sumZ += alpha * z;
+    sumAlpha += alpha;
+  };
+
+  tambahAturanNilai(kering, true);
+  tambahAturanNilai(Math.min(lembap, panas), true);
+  tambahAturanNilai(Math.min(lembap, 1.0 - panas), false);
+  tambahAturanNilai(basah, false);
+  tambahAturanNilai(Math.min(kering, netral), true);
+  tambahAturanNilai(Math.min(lembap, netral), true);
+  tambahAturanNilai(asam, false);
+  tambahAturanNilai(basa, false);
+
+  if (sumAlpha <= 0.0) return 0.0;
+  return Number(batasi(sumZ / sumAlpha, 0.0, 1.0).toFixed(3));
+}
+
 // Ganti penuh database dengan data historis Fuzzy Tsukamoto dari 1 Agustus 2026 s.d. sekarang
 const SEED_VERSION = 'tsukamoto_aug_2026_v2';
 
@@ -507,6 +540,103 @@ function getChartHistory(limit = 50) {
   return rows.reverse(); // ascending order for chart
 }
 
+// Get overall database & Tsukamoto chart series across entire database (bucketed cleanly)
+function getOverallDatabaseChartData({ range = 'ALL', maxPoints = 120 } = {}) {
+  let whereSql = '';
+  const params = [];
+
+  if (range && range !== 'ALL') {
+    const now = Date.now();
+    let startIso = null;
+    if (range === '24H') {
+      startIso = new Date(now - 24 * 3600 * 1000).toISOString();
+    } else if (range === '7D') {
+      startIso = new Date(now - 7 * 24 * 3600 * 1000).toISOString();
+    } else if (range === '30D') {
+      startIso = new Date(now - 30 * 24 * 3600 * 1000).toISOString();
+    }
+    if (startIso) {
+      whereSql = 'WHERE timestamp >= ?';
+      params.push(startIso);
+    }
+  }
+
+  const rows = db.prepare(`
+    SELECT id, timestamp, suhu, kelembapan, ph
+    FROM sensor_logs
+    ${whereSql}
+    ORDER BY timestamp ASC
+  `).all(...params);
+
+  const totalRecords = rows.length;
+  if (totalRecords === 0) {
+    return {
+      totalRecords: 0,
+      points: [],
+      summary: { avgTsukamoto: 0, minTsukamoto: 0, maxTsukamoto: 0, latestTsukamoto: 0 }
+    };
+  }
+
+  // Compute exact Tsukamoto stats over all records in range
+  let sumTsukamoto = 0;
+  let minTsukamoto = 1;
+  let maxTsukamoto = 0;
+  let latestTsukamoto = 0;
+
+  const enriched = rows.map(r => {
+    const nilaiTsukamoto = fuzzyNilaiTsukamoto(r.kelembapan, r.suhu, r.ph);
+    sumTsukamoto += nilaiTsukamoto;
+    if (nilaiTsukamoto < minTsukamoto) minTsukamoto = nilaiTsukamoto;
+    if (nilaiTsukamoto > maxTsukamoto) maxTsukamoto = nilaiTsukamoto;
+    latestTsukamoto = nilaiTsukamoto;
+    return {
+      timestamp: r.timestamp,
+      suhu: r.suhu,
+      kelembapan: r.kelembapan,
+      ph: r.ph,
+      nilaiTsukamoto
+    };
+  });
+
+  // Downsample into evenly distributed buckets so the entire database span is represented smoothly
+  const safeMax = Math.max(10, Math.min(300, parseInt(maxPoints, 10) || 120));
+  let points = [];
+  if (enriched.length <= safeMax) {
+    points = enriched;
+  } else {
+    const bucketSize = enriched.length / safeMax;
+    for (let i = 0; i < safeMax; i++) {
+      const startIdx = Math.floor(i * bucketSize);
+      const endIdx = Math.min(enriched.length, Math.floor((i + 1) * bucketSize));
+      const slice = enriched.slice(startIdx, Math.max(startIdx + 1, endIdx));
+      const len = slice.length;
+      const avgSuhu = slice.reduce((acc, item) => acc + item.suhu, 0) / len;
+      const avgKelembapan = slice.reduce((acc, item) => acc + item.kelembapan, 0) / len;
+      const avgPh = slice.reduce((acc, item) => acc + item.ph, 0) / len;
+      const avgTsukamoto = slice.reduce((acc, item) => acc + item.nilaiTsukamoto, 0) / len;
+      const midItem = slice[Math.floor(len / 2)];
+      points.push({
+        timestamp: midItem.timestamp,
+        suhu: Number(avgSuhu.toFixed(1)),
+        kelembapan: Number(avgKelembapan.toFixed(1)),
+        ph: Number(avgPh.toFixed(2)),
+        nilaiTsukamoto: Number(avgTsukamoto.toFixed(3))
+      });
+    }
+  }
+
+  return {
+    totalRecords,
+    points,
+    summary: {
+      avgTsukamoto: Number((sumTsukamoto / totalRecords).toFixed(3)),
+      minTsukamoto: Number(minTsukamoto.toFixed(3)),
+      maxTsukamoto: Number(maxTsukamoto.toFixed(3)),
+      latestTsukamoto: Number(latestTsukamoto.toFixed(3))
+    }
+  };
+}
+
 // Clear logs
 function clearLogs(target) {
   if (target === 'sensor') {
@@ -550,12 +680,14 @@ module.exports = {
   db,
   fuzzyPompaAirTsukamoto,
   fuzzyPompaPupukTsukamoto,
+  fuzzyNilaiTsukamoto,
   logSensorData,
   logWateringEvent,
   getSensorLogs,
   getWateringLogs,
   getDatabaseSummary,
   getChartHistory,
+  getOverallDatabaseChartData,
   clearLogs,
   exportToCSV
 };
